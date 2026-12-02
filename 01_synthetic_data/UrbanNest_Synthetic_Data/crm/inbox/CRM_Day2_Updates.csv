@@ -1,0 +1,6 @@
+lead_id,field,old_value,new_value,change_date
+UN-L0001,budget_range,60-70 lakhs,70-85 lakhs,2026-11-18
+UN-L0002,preferred_language,English,Telugu-English,2026-11-18
+UN-L0003,consent_status,GRANTED,WITHDRAWN,2026-11-18
+UN-L0004,preferred_location,Miyapur,Kokapet,2026-11-18
+UN-L0005,consent_status,GRANTED,UNKNOWN,2026-11-18

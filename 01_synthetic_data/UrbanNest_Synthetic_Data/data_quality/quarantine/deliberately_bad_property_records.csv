@@ -1,0 +1,6 @@
+record_id,project_id,issue,severity,expected_handling
+BAD-001,UN-P001,Duplicate project ID,HIGH,Quarantine duplicate; do not overwrite source of truth
+BAD-002,UN-P999,Unknown project reference,HIGH,Reject or quarantine
+BAD-003,UN-P002,Negative price value,CRITICAL,Reject price update
+BAD-004,UN-P003,Expired price validity,MEDIUM,Do not quote; request current price
+BAD-005,UN-P004,Availability says AVAILABLE but unit is BOOKED in latest feed,HIGH,Flag conflict and block availability claim

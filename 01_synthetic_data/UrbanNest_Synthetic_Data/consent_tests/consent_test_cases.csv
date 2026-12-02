@@ -1,0 +1,16 @@
+test_id,consent_status,condition,expected_action,synthetic
+CT-001,GRANTED,valid digital enquiry,Eligible for other checks,True
+CT-002,UNKNOWN,no evidence,Suppress,True
+CT-003,WITHDRAWN,customer opted out,Suppress immediately,True
+CT-004,GRANTED,consent older than allowed business policy window,Revalidate policy before call,True
+CT-005,GRANTED,DND preference conflicts,Suppress unless valid applicable exception is verified,True
+CT-006,GRANTED,consent source missing,Manual review / suppress,True
+CT-007,GRANTED,consent timestamp missing,Manual review / suppress,True
+CT-008,GRANTED,wrong business purpose,Suppress,True
+CT-009,GRANTED,customer requested human only,Create human task; do not auto-call,True
+CT-010,GRANTED,synthetic non-dialable phone identifier,Simulation only; live dial blocked,True
+CT-011,UNKNOWN,duplicate CRM row,Deduplicate and suppress,True
+CT-012,WITHDRAWN,withdrawal received during call,Stop conversation and suppress future calls,True
+CT-013,GRANTED,valid test-session consent,Simulation permitted,True
+CT-014,GRANTED,consent purpose unclear,Manual review,True
+CT-015,GRANTED,consent valid but retry limit exceeded,Do not call again,True

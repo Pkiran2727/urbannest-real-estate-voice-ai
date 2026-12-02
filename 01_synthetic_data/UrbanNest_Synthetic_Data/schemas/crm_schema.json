@@ -1,0 +1,31 @@
+{
+  "lead_required_fields": [
+    "lead_id",
+    "customer_name",
+    "phone_number",
+    "phone_type",
+    "consent_status",
+    "consent_source",
+    "consent_timestamp",
+    "do_not_call",
+    "is_synthetic",
+    "live_dial_allowed"
+  ],
+  "consent_status_allowed": [
+    "GRANTED",
+    "UNKNOWN",
+    "WITHDRAWN"
+  ],
+  "interest_status_allowed": [
+    "NOT_ASSESSED",
+    "HOT",
+    "WARM",
+    "COLD",
+    "CALLBACK",
+    "NOT_INTERESTED",
+    "DO_NOT_CALL",
+    "HUMAN_HANDOFF"
+  ],
+  "phone_number_rule": "TEST-NUM-### identifiers are intentionally non-dialable. Never replace them with real numbers for demo runs.",
+  "live_dial_rule": "Every record has is_synthetic=true and live_dial_allowed=false. The demo must hard-block all live dialing."
+}

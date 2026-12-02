@@ -1,0 +1,22 @@
+{
+  "project": "UrbanNest Agentic Voice AI MVP",
+  "steps": [
+    "Synthetic dataset",
+    "CRM validation and ingestion",
+    "Property knowledge base and RAG",
+    "LangGraph workflow",
+    "Agent tools and business logic",
+    "Voice pipeline adapters",
+    "Conversation and lead qualification",
+    "CRM outcome updates and suppression",
+    "FastAPI backend",
+    "Streamlit dashboard",
+    "Testing and guardrails",
+    "End-to-end local setup and deployment notes"
+  ],
+  "safety": {
+    "simulation_only": true,
+    "live_dial_allowed": false,
+    "synthetic_data_only": true
+  }
+}

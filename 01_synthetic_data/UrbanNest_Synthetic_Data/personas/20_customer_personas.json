@@ -1,0 +1,222 @@
+[
+  {
+    "persona_id": "PER-001",
+    "name": "Demo Persona 01",
+    "language": "Telugu",
+    "budget": "60-70 lakhs",
+    "preferred_location": "Kokapet",
+    "property_type": "2 BHK",
+    "communication_style": "Direct",
+    "objection": "Needs price breakdown",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-002",
+    "name": "Demo Persona 02",
+    "language": "English",
+    "budget": "70-85 lakhs",
+    "preferred_location": "Narsingi",
+    "property_type": "3 BHK",
+    "communication_style": "Detail-oriented",
+    "objection": "Wants commute details",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-003",
+    "name": "Demo Persona 03",
+    "language": "Hindi",
+    "budget": "85-100 lakhs",
+    "preferred_location": "Tellapur",
+    "property_type": "Villa",
+    "communication_style": "Price-sensitive",
+    "objection": "Concerned about possession",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-004",
+    "name": "Demo Persona 04",
+    "language": "Telugu-English",
+    "budget": "1-1.2 crore",
+    "preferred_location": "Miyapur",
+    "property_type": "2 BHK",
+    "communication_style": "Family-focused",
+    "objection": "Comparing projects",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-005",
+    "name": "Demo Persona 05",
+    "language": "Telugu",
+    "budget": "1.2-1.5 crore",
+    "preferred_location": "Mokila",
+    "property_type": "3 BHK",
+    "communication_style": "Time-constrained",
+    "objection": "Needs family approval",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-006",
+    "name": "Demo Persona 06",
+    "language": "English",
+    "budget": "1.5-2 crore",
+    "preferred_location": "Gachibowli",
+    "property_type": "Villa",
+    "communication_style": "Direct",
+    "objection": "Needs price breakdown",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-007",
+    "name": "Demo Persona 07",
+    "language": "Hindi",
+    "budget": "2 crore+",
+    "preferred_location": "Flexible",
+    "property_type": "2 BHK",
+    "communication_style": "Detail-oriented",
+    "objection": "Wants commute details",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-008",
+    "name": "Demo Persona 08",
+    "language": "Telugu-English",
+    "budget": "60-70 lakhs",
+    "preferred_location": "Kokapet",
+    "property_type": "3 BHK",
+    "communication_style": "Price-sensitive",
+    "objection": "Concerned about possession",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-009",
+    "name": "Demo Persona 09",
+    "language": "Telugu",
+    "budget": "70-85 lakhs",
+    "preferred_location": "Narsingi",
+    "property_type": "Villa",
+    "communication_style": "Family-focused",
+    "objection": "Comparing projects",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-010",
+    "name": "Demo Persona 10",
+    "language": "English",
+    "budget": "85-100 lakhs",
+    "preferred_location": "Tellapur",
+    "property_type": "2 BHK",
+    "communication_style": "Time-constrained",
+    "objection": "Needs family approval",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-011",
+    "name": "Demo Persona 11",
+    "language": "Hindi",
+    "budget": "1-1.2 crore",
+    "preferred_location": "Miyapur",
+    "property_type": "3 BHK",
+    "communication_style": "Direct",
+    "objection": "Needs price breakdown",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-012",
+    "name": "Demo Persona 12",
+    "language": "Telugu-English",
+    "budget": "1.2-1.5 crore",
+    "preferred_location": "Mokila",
+    "property_type": "Villa",
+    "communication_style": "Detail-oriented",
+    "objection": "Wants commute details",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-013",
+    "name": "Demo Persona 13",
+    "language": "Telugu",
+    "budget": "1.5-2 crore",
+    "preferred_location": "Gachibowli",
+    "property_type": "2 BHK",
+    "communication_style": "Price-sensitive",
+    "objection": "Concerned about possession",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-014",
+    "name": "Demo Persona 14",
+    "language": "English",
+    "budget": "2 crore+",
+    "preferred_location": "Flexible",
+    "property_type": "3 BHK",
+    "communication_style": "Family-focused",
+    "objection": "Comparing projects",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-015",
+    "name": "Demo Persona 15",
+    "language": "Hindi",
+    "budget": "60-70 lakhs",
+    "preferred_location": "Kokapet",
+    "property_type": "Villa",
+    "communication_style": "Time-constrained",
+    "objection": "Needs family approval",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-016",
+    "name": "Demo Persona 16",
+    "language": "Telugu-English",
+    "budget": "70-85 lakhs",
+    "preferred_location": "Narsingi",
+    "property_type": "2 BHK",
+    "communication_style": "Direct",
+    "objection": "Needs price breakdown",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-017",
+    "name": "Demo Persona 17",
+    "language": "Telugu",
+    "budget": "85-100 lakhs",
+    "preferred_location": "Tellapur",
+    "property_type": "3 BHK",
+    "communication_style": "Detail-oriented",
+    "objection": "Wants commute details",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-018",
+    "name": "Demo Persona 18",
+    "language": "English",
+    "budget": "1-1.2 crore",
+    "preferred_location": "Miyapur",
+    "property_type": "Villa",
+    "communication_style": "Price-sensitive",
+    "objection": "Concerned about possession",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-019",
+    "name": "Demo Persona 19",
+    "language": "Hindi",
+    "budget": "1.2-1.5 crore",
+    "preferred_location": "Mokila",
+    "property_type": "2 BHK",
+    "communication_style": "Family-focused",
+    "objection": "Comparing projects",
+    "is_synthetic": true
+  },
+  {
+    "persona_id": "PER-020",
+    "name": "Demo Persona 20",
+    "language": "Telugu-English",
+    "budget": "1.5-2 crore",
+    "preferred_location": "Gachibowli",
+    "property_type": "3 BHK",
+    "communication_style": "Time-constrained",
+    "objection": "Needs family approval",
+    "is_synthetic": true
+  }
+]

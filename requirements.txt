@@ -1,0 +1,16 @@
+pandas>=2.2
+openpyxl>=3.1
+python-dotenv>=1.0
+fastapi>=0.115
+uvicorn[standard]>=0.30
+streamlit>=1.40
+requests>=2.32
+pydantic>=2.8
+langgraph>=0.2
+qdrant-client>=1.11
+sentence-transformers>=3.0
+PyMuPDF>=1.24
+pytest>=8.0
+# Optional voice adapters:
+faster-whisper>=1.0
+pyttsx3>=2.90

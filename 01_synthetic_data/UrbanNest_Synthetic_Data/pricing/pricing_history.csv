@@ -1,0 +1,103 @@
+price_record_id,project_id,project_name,effective_date,indicative_base_price_lakh,currency,status,source,synthetic_record
+PR-UN-P001-01,UN-P001,UrbanNest Heights,2025-07-01,71.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-02,UN-P001,UrbanNest Heights,2025-07-31,72.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-03,UN-P001,UrbanNest Heights,2025-08-30,72.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-04,UN-P001,UrbanNest Heights,2025-09-29,72.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-05,UN-P001,UrbanNest Heights,2025-10-29,73.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-06,UN-P001,UrbanNest Heights,2025-11-28,73.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-07,UN-P001,UrbanNest Heights,2025-12-28,73.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-08,UN-P001,UrbanNest Heights,2026-01-27,73.9,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-09,UN-P001,UrbanNest Heights,2026-02-26,74.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-10,UN-P001,UrbanNest Heights,2026-03-28,74.5,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-11,UN-P001,UrbanNest Heights,2026-04-27,74.8,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-12,UN-P001,UrbanNest Heights,2026-05-27,75.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-13,UN-P001,UrbanNest Heights,2026-06-26,75.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-14,UN-P001,UrbanNest Heights,2026-07-26,75.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-15,UN-P001,UrbanNest Heights,2026-08-25,76.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-16,UN-P001,UrbanNest Heights,2026-09-24,76.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P001-17,UN-P001,UrbanNest Heights,2026-10-24,76.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-01,UN-P002,GreenVista,2025-07-01,77.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-02,UN-P002,GreenVista,2025-07-31,77.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-03,UN-P002,GreenVista,2025-08-30,78.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-04,UN-P002,GreenVista,2025-09-29,78.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-05,UN-P002,GreenVista,2025-10-29,78.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-06,UN-P002,GreenVista,2025-11-28,79.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-07,UN-P002,GreenVista,2025-12-28,79.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-08,UN-P002,GreenVista,2026-01-27,79.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-09,UN-P002,GreenVista,2026-02-26,80.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-10,UN-P002,GreenVista,2026-03-28,80.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-11,UN-P002,GreenVista,2026-04-27,80.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-12,UN-P002,GreenVista,2026-05-27,81.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-13,UN-P002,GreenVista,2026-06-26,81.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-14,UN-P002,GreenVista,2026-07-26,81.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-15,UN-P002,GreenVista,2026-08-25,82.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-16,UN-P002,GreenVista,2026-09-24,82.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P002-17,UN-P002,GreenVista,2026-10-24,82.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-01,UN-P003,SkyResidency,2025-07-01,102.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-02,UN-P003,SkyResidency,2025-07-31,102.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-03,UN-P003,SkyResidency,2025-08-30,102.8,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-04,UN-P003,SkyResidency,2025-09-29,103.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-05,UN-P003,SkyResidency,2025-10-29,103.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-06,UN-P003,SkyResidency,2025-11-28,104.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-07,UN-P003,SkyResidency,2025-12-28,104.5,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-08,UN-P003,SkyResidency,2026-01-27,105.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-09,UN-P003,SkyResidency,2026-02-26,105.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-10,UN-P003,SkyResidency,2026-03-28,105.8,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-11,UN-P003,SkyResidency,2026-04-27,106.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-12,UN-P003,SkyResidency,2026-05-27,106.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-13,UN-P003,SkyResidency,2026-06-26,107.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-14,UN-P003,SkyResidency,2026-07-26,107.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-15,UN-P003,SkyResidency,2026-08-25,108.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-16,UN-P003,SkyResidency,2026-09-24,108.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P003-17,UN-P003,SkyResidency,2026-10-24,108.9,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-01,UN-P004,LakeView Homes,2025-07-01,65.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-02,UN-P004,LakeView Homes,2025-07-31,65.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-03,UN-P004,LakeView Homes,2025-08-30,65.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-04,UN-P004,LakeView Homes,2025-09-29,66.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-05,UN-P004,LakeView Homes,2025-10-29,66.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-06,UN-P004,LakeView Homes,2025-11-28,66.5,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-07,UN-P004,LakeView Homes,2025-12-28,66.8,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-08,UN-P004,LakeView Homes,2026-01-27,67.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-09,UN-P004,LakeView Homes,2026-02-26,67.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-10,UN-P004,LakeView Homes,2026-03-28,67.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-11,UN-P004,LakeView Homes,2026-04-27,67.9,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-12,UN-P004,LakeView Homes,2026-05-27,68.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-13,UN-P004,LakeView Homes,2026-06-26,68.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-14,UN-P004,LakeView Homes,2026-07-26,68.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-15,UN-P004,LakeView Homes,2026-08-25,69.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-16,UN-P004,LakeView Homes,2026-09-24,69.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P004-17,UN-P004,LakeView Homes,2026-10-24,69.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-01,UN-P005,RoyalVillas,2025-07-01,165.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-02,UN-P005,RoyalVillas,2025-07-31,165.9,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-03,UN-P005,RoyalVillas,2025-08-30,166.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-04,UN-P005,RoyalVillas,2025-09-29,167.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-05,UN-P005,RoyalVillas,2025-10-29,168.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-06,UN-P005,RoyalVillas,2025-11-28,168.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-07,UN-P005,RoyalVillas,2025-12-28,169.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-08,UN-P005,RoyalVillas,2026-01-27,170.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-09,UN-P005,RoyalVillas,2026-02-26,170.8,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-10,UN-P005,RoyalVillas,2026-03-28,171.5,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-11,UN-P005,RoyalVillas,2026-04-27,172.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-12,UN-P005,RoyalVillas,2026-05-27,172.9,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-13,UN-P005,RoyalVillas,2026-06-26,173.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-14,UN-P005,RoyalVillas,2026-07-26,174.3,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-15,UN-P005,RoyalVillas,2026-08-25,175.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-16,UN-P005,RoyalVillas,2026-09-24,175.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P005-17,UN-P005,RoyalVillas,2026-10-24,176.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-01,UN-P006,MetroSquare,2025-07-01,88.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-02,UN-P006,MetroSquare,2025-07-31,89.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-03,UN-P006,MetroSquare,2025-08-30,89.5,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-04,UN-P006,MetroSquare,2025-09-29,89.9,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-05,UN-P006,MetroSquare,2025-10-29,90.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-06,UN-P006,MetroSquare,2025-11-28,90.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-07,UN-P006,MetroSquare,2025-12-28,91.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-08,UN-P006,MetroSquare,2026-01-27,91.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-09,UN-P006,MetroSquare,2026-02-26,91.7,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-10,UN-P006,MetroSquare,2026-03-28,92.1,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-11,UN-P006,MetroSquare,2026-04-27,92.5,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-12,UN-P006,MetroSquare,2026-05-27,92.9,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-13,UN-P006,MetroSquare,2026-06-26,93.2,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-14,UN-P006,MetroSquare,2026-07-26,93.6,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-15,UN-P006,MetroSquare,2026-08-25,94.0,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-16,UN-P006,MetroSquare,2026-09-24,94.4,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
+PR-UN-P006-17,UN-P006,MetroSquare,2026-10-24,94.8,INR,HISTORICAL_OR_ILLUSTRATIVE,Synthetic price history generator,True
