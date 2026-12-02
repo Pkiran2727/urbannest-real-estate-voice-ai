@@ -31,11 +31,17 @@ base, and Steps 4–12 in one repository.
 Use Python 3.11/3.12. The virtual environment `.venv` is pre-configured and ready.
 
 ```bash
-# 1. Start the Streamlit Operations & Calling Dashboard (Port 8501)
-./run_dashboard.sh
-
-# 2. Start the FastAPI Backend (Port 8005)
+# 1. Start the FastAPI Backend (Port 8005)
 ./run_api.sh
+
+# 2. Start the New React SaaS Frontend (Port 5173)
+cd frontend
+cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8005
+npm install
+npm run dev
+
+# 3. Fallback Streamlit Operations Dashboard (Port 8501)
+./run_dashboard.sh
 ```
 
 Or run via python module directly:

@@ -1,0 +1,138 @@
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { PhoneCall, Play, RotateCcw } from "lucide-react";
+
+const dialSchema = z.object({
+  to_number: z
+    .string()
+    .trim()
+    .min(8, "Enter a valid E.164 phone number")
+    .regex(/^\+?[0-9]{8,15}$/, "Use E.164 format e.g. +919876543210"),
+  host_url: z
+    .string()
+    .trim()
+    .url("Enter a valid public webhook URL (https://...)"),
+});
+
+type DialFormValues = z.infer<typeof dialSchema>;
+
+interface CallControlsProps {
+  eligible: boolean;
+  liveDialAllowed: boolean;
+  simActive: boolean;
+  isStartingSim: boolean;
+  isDialingLive: boolean;
+  onStartSim: () => void;
+  onResetSim: () => void;
+  onDialLive: (values: DialFormValues) => void;
+}
+
+export function CallControls({
+  eligible,
+  liveDialAllowed,
+  simActive,
+  isStartingSim,
+  isDialingLive,
+  onStartSim,
+  onResetSim,
+  onDialLive,
+}: CallControlsProps) {
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<DialFormValues>({
+    resolver: zodResolver(dialSchema),
+    defaultValues: {
+      to_number: "+919999999999",
+      host_url: "https://your-ngrok-url.ngrok-free.dev",
+    },
+  });
+
+  return (
+    <div className="space-y-4">
+      {/* Browser Simulation Controls */}
+      <div className="rounded-xl border border-[#E5EAF0] bg-white p-4">
+        <div className="text-[12px] font-semibold uppercase tracking-wide text-[#64748B]">
+          Browser Simulation
+        </div>
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            disabled={!eligible || isStartingSim}
+            onClick={onStartSim}
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#183B56] px-3 py-2 text-[13px] font-medium text-white hover:bg-[#14243A] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {isStartingSim ? "Starting..." : "Start Simulation"}
+          </button>
+          {simActive && (
+            <button
+              type="button"
+              onClick={onResetSim}
+              aria-label="Reset simulation"
+              className="inline-flex items-center justify-center rounded-lg border border-[#E5EAF0] bg-white px-3 py-2 text-[13px] font-medium text-[#182230] hover:bg-[#F7F8FA]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Live Twilio Telephony Controls */}
+      <form
+        onSubmit={handleSubmit(onDialLive)}
+        className="rounded-xl border border-[#E5EAF0] bg-white p-4 space-y-3"
+      >
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-semibold uppercase tracking-wide text-[#64748B]">
+            Twilio PSTN Call
+          </span>
+          <span className="text-[11px] font-medium text-[#168C83]">
+            {liveDialAllowed ? "Enabled" : "Gated"}
+          </span>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium text-[#64748B]">
+            Target Phone Number
+          </label>
+          <input
+            type="text"
+            {...register("to_number")}
+            disabled={!liveDialAllowed || !eligible}
+            className="mt-1 h-8 w-full rounded-lg border border-[#E5EAF0] bg-[#F7F8FA] px-2.5 text-[12px] text-[#182230] focus:border-[#183B56] focus:bg-white focus:outline-none disabled:opacity-50"
+          />
+          {errors.to_number && (
+            <p className="mt-1 text-[11px] text-[#C94A4A]">{errors.to_number.message}</p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium text-[#64748B]">
+            Public Webhook URL (ngrok)
+          </label>
+          <input
+            type="text"
+            {...register("host_url")}
+            disabled={!liveDialAllowed || !eligible}
+            className="mt-1 h-8 w-full rounded-lg border border-[#E5EAF0] bg-[#F7F8FA] px-2.5 text-[12px] text-[#182230] focus:border-[#183B56] focus:bg-white focus:outline-none disabled:opacity-50"
+          />
+          {errors.host_url && (
+            <p className="mt-1 text-[11px] text-[#C94A4A]">{errors.host_url.message}</p>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          disabled={!liveDialAllowed || !eligible || isDialingLive}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#168C83] px-3 py-2 text-[13px] font-medium text-white hover:bg-[#12746C] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <PhoneCall className="h-3.5 w-3.5" />
+          {isDialingLive ? "Dialing..." : liveDialAllowed ? "Dial Live Phone" : "Live Dial Disabled"}
+        </button>
+      </form>
+    </div>
+  );
+}

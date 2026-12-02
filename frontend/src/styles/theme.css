@@ -1,0 +1,14 @@
+:root {
+  --bg-canvas: #F7F8FA;
+  --bg-surface: #FFFFFF;
+  --bg-sidebar: #14243A;
+  --brand-primary: #183B56;
+  --brand-accent: #168C83;
+  --text-primary: #182230;
+  --text-secondary: #64748B;
+  --border-default: #E5EAF0;
+  --status-success: #16845B;
+  --status-warning: #D99224;
+  --status-danger: #C94A4A;
+  --status-info: #4779B8;
+}

@@ -2,15 +2,17 @@ import json
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException, Query, Request, Response, Form
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from .db import init_db, connect
 from .workflow import run_simulation, finalize_simulated_call, run_full_call_simulation
 from .qualification import Qualification, save_outcome, extract_qualification_from_text
 from .config import (
-    LIVE_DIAL_ALLOWED, DATA_DIR, DB_PATH,
+    LIVE_DIAL_ALLOWED, DATA_DIR, DB_PATH, AUDIO_DIR,
+    OLLAMA_BASE_URL, OLLAMA_MODEL, QDRANT_PATH,
     TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER,
-    SARVAM_API_KEY, ROOT, DEFAULT_TARGET_PHONE
+    SARVAM_API_KEY, GROQ_API_KEY, ROOT, DEFAULT_TARGET_PHONE
 )
 from .ingestion import ingest_folder
 from .property import build_structured, build_vector_kb, list_all_projects, get_project_facts, search_brochures
@@ -42,9 +44,19 @@ app = FastAPI(
     version="2.0.0"
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
 STATIC_AUDIO_DIR = ROOT / "static_audio"
 STATIC_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/audio", StaticFiles(directory=str(STATIC_AUDIO_DIR)), name="audio")
+AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/sim-audio", StaticFiles(directory=str(AUDIO_DIR)), name="sim-audio")
 
 def synthesize_sarvam_telugu_audio(text: str) -> Optional[str]:
     """Synthesize ultra-realistic Indic/Indian-English voice audio using Sarvam AI. Returns audio filename or None."""
@@ -673,3 +685,137 @@ async def twilio_respond_webhook(request: Request, lead_id: Optional[str] = "UN-
     )
     twiml = _twilio_gather_twiml(respond_url, play_tag, language=lang)
     return Response(content=twiml, media_type="application/xml")
+
+
+# ==============================================================================
+# READ-ONLY OPERATIONAL ENDPOINTS FOR REACT SAAS FRONTEND
+# ==============================================================================
+
+@app.get("/outcomes")
+def list_call_outcomes(limit: int = Query(default=50, ge=1, le=200)):
+    """Read-only list of recent call outcomes across all leads."""
+    with connect() as c:
+        rows = c.execute('''
+        SELECT o.attempt_id, o.lead_id, l.name AS lead_name, o.status, o.interest,
+               o.budget_min, o.budget_max, o.preferred_location, o.bhk,
+               o.purchase_timeline, o.project_name, o.site_visit_requested,
+               o.site_visit_date, o.callback_at, o.language_used, o.summary,
+               o.transcript, o.audio_path, o.human_review_required, o.notes, o.created_at
+        FROM call_outcomes o
+        LEFT JOIN leads l ON l.lead_id = o.lead_id
+        ORDER BY o.created_at DESC
+        LIMIT ?
+        ''', (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+@app.get("/audit")
+def get_audit_logs(limit: int = Query(default=30, ge=1, le=100)):
+    """Read-only audit dataset: CRM events, ingestion history, and quarantined rows."""
+    with connect() as c:
+        events = [dict(r) for r in c.execute(
+            "SELECT * FROM events ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()]
+        ingestion_events = [dict(r) for r in c.execute(
+            "SELECT * FROM ingestion_events ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()]
+        rejected_rows = [dict(r) for r in c.execute(
+            "SELECT * FROM rejected_rows ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()]
+        return {
+            "events": events,
+            "ingestion_events": ingestion_events,
+            "rejected_rows": rejected_rows,
+        }
+
+
+@app.get("/brochures/search")
+def search_property_brochures(q: str = Query(..., min_length=1), limit: int = Query(default=4, ge=1, le=10)):
+    """Read-only semantic search over indexed UrbanNest PDF brochures."""
+    try:
+        results = search_brochures(q, limit=limit)
+        return {"query": q, "results": results}
+    except Exception as e:
+        raise HTTPException(500, f"Brochure search failed: {e}")
+
+
+@app.get("/system/status")
+def get_system_status():
+    """Live operational health checks across SQLite, Ollama, Qdrant, STT, TTS, and Telephony (no secrets)."""
+    import importlib.util
+
+    # 1. SQLite check
+    sqlite_info: Dict[str, Any] = {"status": "Disconnected", "counts": {}}
+    try:
+        with connect() as c:
+            sqlite_info["status"] = "Connected"
+            for tbl in ("leads", "call_outcomes", "events", "projects", "property_units", "ingestion_events", "rejected_rows"):
+                sqlite_info["counts"][tbl] = c.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+    except Exception as e:
+        sqlite_info["error"] = str(e)
+
+    # 2. Ollama check
+    ollama_info: Dict[str, Any] = {
+        "status": "Disconnected",
+        "base_url": OLLAMA_BASE_URL,
+        "configured_model": OLLAMA_MODEL,
+        "model_available": False,
+        "available_models": [],
+    }
+    try:
+        r = requests.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=1.5)
+        if r.status_code == 200:
+            models = [m.get("name", "") for m in r.json().get("models", [])]
+            ollama_info["status"] = "Connected"
+            ollama_info["available_models"] = models
+            ollama_info["model_available"] = any(OLLAMA_MODEL in m for m in models)
+    except Exception:
+        pass
+
+    # 3. Qdrant Knowledge Base check
+    qdrant_info: Dict[str, Any] = {"status": "Unavailable", "collection": "urbannest_brochures", "points_count": 0}
+    try:
+        from qdrant_client import QdrantClient
+        qc = QdrantClient(path=str(QDRANT_PATH))
+        cols = [col.name for col in qc.get_collections().collections]
+        if "urbannest_brochures" in cols:
+            info = qc.get_collection("urbannest_brochures")
+            qdrant_info["status"] = "Connected"
+            qdrant_info["points_count"] = info.points_count or 0
+        else:
+            qdrant_info["status"] = "Configured"
+    except Exception:
+        pass
+
+    # 4. STT / TTS checks
+    faster_whisper_installed = importlib.util.find_spec("faster_whisper") is not None
+    gtts_installed = importlib.util.find_spec("gtts") is not None
+    sarvam_configured = bool(SARVAM_API_KEY)
+
+    return {
+        "backend": {"status": "Connected", "mode": "Live Mode" if LIVE_DIAL_ALLOWED else "Simulation Mode"},
+        "database": sqlite_info,
+        "ollama": ollama_info,
+        "cloud_llm": {
+            "sarvam_configured": sarvam_configured,
+            "groq_configured": bool(GROQ_API_KEY),
+            "status": "Configured" if (sarvam_configured or GROQ_API_KEY) else "Not Configured",
+        },
+        "stt": {
+            "engine": "Twilio Speech Recognition + Faster-Whisper (CPU)" if faster_whisper_installed else "Twilio Speech Recognition",
+            "status": "Connected" if LIVE_DIAL_ALLOWED else ("Configured" if faster_whisper_installed else "Unavailable"),
+            "languages": ["te-IN", "en-IN", "hi-IN"],
+        },
+        "tts": {
+            "provider": "Sarvam Bulbul v3 + gTTS Fallback" if sarvam_configured else ("gTTS" if gtts_installed else "Unavailable"),
+            "status": "Configured" if (sarvam_configured or gtts_installed) else "Not Configured",
+            "voice": "kavitha (1.18x)" if sarvam_configured else "Google TTS",
+        },
+        "telephony": {
+            "provider": "Twilio PSTN",
+            "status": "Live Mode" if (LIVE_DIAL_ALLOWED and TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN) else "Simulation Mode",
+            "live_dial_allowed": LIVE_DIAL_ALLOWED,
+            "caller_id_configured": bool(TWILIO_PHONE_NUMBER),
+        },
+        "knowledge_base": qdrant_info,
+    }
