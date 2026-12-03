@@ -47,84 +47,142 @@ def test_api_health_and_dial_prohibited(monkeypatch):
     assert "disabled" in res_dial.json()["detail"].lower() or "prohibited" in res_dial.json()["detail"].lower()
 
 def test_live_dial_strict_10_point_safety_gates(monkeypatch):
+    import sys, types
+    from datetime import datetime, timedelta, timezone
     import app.api as api_mod
     from app import tools as tools_mod
 
-    # Add a real-looking non-synthetic test lead, a revoked-consent lead, and a DND lead in temp DB
+    now_iso = datetime.now(timezone.utc).isoformat()
+    future_iso = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+
+    # Seed comprehensive non-synthetic & edge-case leads in isolated temp DB
     with connect(config.DB_PATH) as c:
-        c.execute("""
-            INSERT INTO leads(
-                lead_id, name, phone_number, consent_status, consent_source, consent_timestamp, consent_purpose,
-                is_synthetic, live_dial_allowed, suppressed, do_not_call, preferred_language
-            ) VALUES(
-                'REAL-OK', 'Real Consented', '+919876543211', 'GRANTED', 'Web Form', '2026-12-01', 'Property Sales Call',
-                0, 1, 0, 0, 'Telugu'
-            )
-        """)
-        c.execute("""
-            INSERT INTO leads(
-                lead_id, name, phone_number, consent_status, consent_source, consent_timestamp, consent_purpose,
-                is_synthetic, live_dial_allowed, suppressed, do_not_call
-            ) VALUES(
-                'REAL-NOEVID', 'Real No Evidence', '+919876543212', 'GRANTED', '', '', '',
-                0, 1, 0, 0
-            )
-        """)
-        c.execute("""
+        rows = [
+            ("REAL-OK", "Real Consented", "+919876543211", "GRANTED", "Web Form", now_iso, "Property Sales Call", 0, 1, 0, 0),
+            ("REAL-NOEVID", "Real No Evidence", "+919876543212", "GRANTED", "", "", "", 0, 1, 0, 0),
+            ("REAL-BADTS", "Real Bad Timestamp", "+919876543213", "GRANTED", "Web Form", "not-a-timestamp", "Property Sales Call", 0, 1, 0, 0),
+            ("REAL-FUTTS", "Real Future Timestamp", "+919876543214", "GRANTED", "Web Form", future_iso, "Property Sales Call", 0, 1, 0, 0),
+            ("REAL-BADPURP", "Real Wrong Purpose", "+919876543215", "GRANTED", "Web Form", now_iso, "Newsletter Marketing Only", 0, 1, 0, 0),
+            ("REAL-DND", "Real DND", "+919876543216", "GRANTED", "Web Form", now_iso, "Property Sales Call", 0, 1, 1, 1),
+            ("REAL-NOLIVE", "Real Lead Live Disabled", "+919876543217", "GRANTED", "Web Form", now_iso, "Property Sales Call", 0, 0, 0, 0),
+            ("REAL-NOPLUS", "Real No Plus", "919876543218", "GRANTED", "Web Form", now_iso, "Property Sales Call", 0, 1, 0, 0),
+            ("REAL-TESTNUM", "Real TestNum", "TEST-NUM-999", "GRANTED", "Web Form", now_iso, "Property Sales Call", 0, 1, 0, 0),
+        ]
+        c.executemany("""
             INSERT INTO leads(
                 lead_id, name, phone_number, consent_status, consent_source, consent_timestamp, consent_purpose,
                 is_synthetic, live_dial_allowed, suppressed, do_not_call
-            ) VALUES(
-                'REAL-DND', 'Real DND', '+919876543213', 'GRANTED', 'Web Form', '2026-12-01', 'Sales',
-                0, 1, 1, 1
-            )
-        """)
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        """, rows)
         c.commit()
+
+    # Mock Twilio SDK completely so ZERO real network/PSTN calls can occur
+    twilio_calls_created = []
+
+    class FakeCall:
+        sid = "CA_MOCK_SAFE_001"
+
+    class FakeCallsResource:
+        def create(self, **kwargs):
+            twilio_calls_created.append(kwargs)
+            return FakeCall()
+
+    class FakeClient:
+        def __init__(self, sid, token):
+            self.calls = FakeCallsResource()
+
+    fake_twilio_rest = types.ModuleType("twilio.rest")
+    fake_twilio_rest.Client = FakeClient
+    fake_twilio_pkg = types.ModuleType("twilio")
+    fake_twilio_pkg.rest = fake_twilio_rest
+    monkeypatch.setitem(sys.modules, "twilio", fake_twilio_pkg)
+    monkeypatch.setitem(sys.modules, "twilio.rest", fake_twilio_rest)
 
     client = TestClient(app)
 
-    # 1. Global LIVE_DIAL_ALLOWED=false rejects even eligible real lead
+    # 1. Global live dialing disabled
     monkeypatch.setattr(api_mod, "LIVE_DIAL_ALLOWED", False)
-    r_disabled = client.post("/dial", json={"to_number": "+919876543211", "lead_id": "REAL-OK", "host_url": "https://example.com"})
-    assert r_disabled.status_code == 403
+    r1 = client.post("/dial", json={"to_number": "+919876543211", "lead_id": "REAL-OK", "host_url": "https://example.com"})
+    assert r1.status_code == 403
+    assert len(twilio_calls_created) == 0
 
-    # Enable global flag & fake creds strictly in memory to test per-lead gates
+    # 2. Missing Twilio credentials
     monkeypatch.setattr(api_mod, "LIVE_DIAL_ALLOWED", True)
-    monkeypatch.setattr(api_mod, "TWILIO_ACCOUNT_SID", "AC_TEST")
-    monkeypatch.setattr(api_mod, "TWILIO_AUTH_TOKEN", "TOK_TEST")
+    monkeypatch.setattr(api_mod, "TWILIO_ACCOUNT_SID", "")
+    monkeypatch.setattr(api_mod, "TWILIO_AUTH_TOKEN", "")
+    monkeypatch.setattr(api_mod, "TWILIO_PHONE_NUMBER", "")
+    r2 = client.post("/dial", json={"to_number": "+919876543211", "lead_id": "REAL-OK", "host_url": "https://example.com"})
+    assert r2.status_code == 403
+    assert len(twilio_calls_created) == 0
+
+    # Configure fake creds in memory
+    monkeypatch.setattr(api_mod, "TWILIO_ACCOUNT_SID", "AC_MOCK")
+    monkeypatch.setattr(api_mod, "TWILIO_AUTH_TOKEN", "TOK_MOCK")
     monkeypatch.setattr(api_mod, "TWILIO_PHONE_NUMBER", "+15005550006")
 
-    # 2. Synthetic lead (T1) must be rejected from live dial
-    r_synth = client.post("/dial", json={"to_number": "+919876543211", "lead_id": "T1", "host_url": "https://example.com"})
-    assert r_synth.status_code == 403
-    assert "synthetic" in r_synth.json()["detail"].lower()
+    # 3. Unknown lead ID
+    assert client.post("/dial", json={"to_number": "+919876543211", "lead_id": "UNKNOWN-999", "host_url": "https://example.com"}).status_code == 403
 
-    # 3. Consent-revoked / unknown lead (T2) must be rejected
-    r_consent = client.post("/dial", json={"to_number": "+919876543212", "lead_id": "T2", "host_url": "https://example.com"})
-    assert r_consent.status_code == 403
+    # 4. Synthetic lead
+    r4 = client.post("/dial", json={"to_number": "+919876543211", "lead_id": "T1", "host_url": "https://example.com"})
+    assert r4.status_code == 403 and "synthetic" in r4.json()["detail"].lower()
 
-    # 4. Missing consent evidence must be rejected
-    r_evid = client.post("/dial", json={"to_number": "+919876543212", "lead_id": "REAL-NOEVID", "host_url": "https://example.com"})
-    assert r_evid.status_code == 403
-    assert "evidence" in r_evid.json()["detail"].lower()
+    # 5. DND / suppressed lead
+    r5 = client.post("/dial", json={"to_number": "+919876543216", "lead_id": "REAL-DND", "host_url": "https://example.com"})
+    assert r5.status_code == 403 and "dnd" in r5.json()["detail"].lower()
 
-    # 5. DND / suppressed lead must be rejected
-    r_dnd = client.post("/dial", json={"to_number": "+919876543213", "lead_id": "REAL-DND", "host_url": "https://example.com"})
-    assert r_dnd.status_code == 403
-    assert "dnd" in r_dnd.json()["detail"].lower() or "suppressed" in r_dnd.json()["detail"].lower()
+    # 6. Consent not granted
+    assert client.post("/dial", json={"to_number": "+919876543211", "lead_id": "T2", "host_url": "https://example.com"}).status_code == 403
 
-    # 6. Dedicated helper passes ONLY when all 10 criteria are met
-    gate_ok = tools_mod.tool_check_live_dial_eligibility(
-        "REAL-OK",
-        target_number="+919876543211",
-        global_live_dial_allowed=True,
-        credentials_configured=True,
-    )
-    assert gate_ok["eligible"] is True
-    assert gate_ok["status_label"] == "Eligible for Live Calling"
+    # 7. Missing consent evidence
+    r7 = client.post("/dial", json={"to_number": "+919876543212", "lead_id": "REAL-NOEVID", "host_url": "https://example.com"})
+    assert r7.status_code == 403 and "missing" in r7.json()["detail"].lower()
+
+    # 8. Invalid / future consent timestamp
+    assert client.post("/dial", json={"to_number": "+919876543213", "lead_id": "REAL-BADTS", "host_url": "https://example.com"}).status_code == 403
+    assert client.post("/dial", json={"to_number": "+919876543214", "lead_id": "REAL-FUTTS", "host_url": "https://example.com"}).status_code == 403
+
+    # 9. Invalid or unapproved consent purpose
+    r9 = client.post("/dial", json={"to_number": "+919876543215", "lead_id": "REAL-BADPURP", "host_url": "https://example.com"})
+    assert r9.status_code == 403 and "purpose" in r9.json()["detail"].lower()
+
+    # 10. Lead-level live_dial_allowed=0
+    assert client.post("/dial", json={"to_number": "+919876543217", "lead_id": "REAL-NOLIVE", "host_url": "https://example.com"}).status_code == 403
+
+    # 11. Target number different from stored lead number
+    r11 = client.post("/dial", json={"to_number": "+919999999999", "lead_id": "REAL-OK", "host_url": "https://example.com"})
+    assert r11.status_code == 403 and "match" in r11.json()["detail"].lower()
+
+    # 12. Phone number without '+'
+    assert client.post("/dial", json={"to_number": "919876543211", "lead_id": "REAL-OK", "host_url": "https://example.com"}).status_code == 403
+    assert client.post("/dial", json={"to_number": "919876543218", "lead_id": "REAL-NOPLUS", "host_url": "https://example.com"}).status_code == 403
+
+    # 13. TEST-NUM target
+    assert client.post("/dial", json={"to_number": "TEST-NUM-999", "lead_id": "REAL-TESTNUM", "host_url": "https://example.com"}).status_code == 403
+
+    # Confirm NO rejected request ever invoked Twilio
+    assert len(twilio_calls_created) == 0
+
+    # 14. Valid E.164 phone number matching stored DB lead with all checks satisfied
+    r14 = client.post("/dial", json={"to_number": "+91 98765-43211", "lead_id": "REAL-OK", "host_url": "https://example.com"})
+    assert r14.status_code == 200
+    assert r14.json()["to"] == "+919876543211"
+    assert len(twilio_calls_created) == 1
+    assert twilio_calls_created[0]["to"] == "+919876543211"
 
 
-def test_read_only_endpoints_and_simulator_language_override():
+def test_read_only_endpoints_and_simulator_language_override(monkeypatch):
+    import app.api as api_mod
+
+    # Mock TTS so tests never depend on internet connectivity
+    tts_calls = []
+
+    def fake_generate_voice_audio(text: str, language: str = "Telugu") -> str:
+        tts_calls.append((text, language))
+        return f"/tmp/mock_{language.lower()}.mp3"
+
+    monkeypatch.setattr(api_mod, "generate_voice_audio", fake_generate_voice_audio)
+
     client = TestClient(app)
 
     assert client.get("/health").status_code == 200
@@ -135,18 +193,22 @@ def test_read_only_endpoints_and_simulator_language_override():
     assert client.get("/audit").status_code == 200
     sys_res = client.get("/system/status")
     assert sys_res.status_code == 200
-    assert "database" in sys_res.json() and "telephony" in sys_res.json()
+    sys_json = sys_res.json()
+    assert "simulator_tts" in sys_json and "gTTS" in sys_json["simulator_tts"]["provider"]
 
-    # Simulator language override returns greeting + audio without mutating lead's stored preferred_language
-    start_res = client.post("/call/start?lead_id=T1&language=English")
-    assert start_res.status_code == 200
-    body = start_res.json()
-    assert body["language"] == "English"
-    assert "UrbanNest Properties" in body["assistant_greeting"]
-    assert "assistant_audio_path" in body
-    assert body["turns"][0]["audio"] == body["assistant_audio_path"]
+    # Test Telugu, English, and Hindi simulator greeting behavior
+    for lang, marker in [("Telugu", "నమస్కారం"), ("English", "UrbanNest Properties"), ("Hindi", "नमस्ते")]:
+        start_res = client.post(f"/call/start?lead_id=T1&language={lang}")
+        assert start_res.status_code == 200
+        body = start_res.json()
+        assert body["language"] == lang
+        assert marker in body["assistant_greeting"]
+        assert body["assistant_audio_path"] == f"/tmp/mock_{lang.lower()}.mp3"
+        assert body["turns"][0]["audio"] == body["assistant_audio_path"]
 
-    # Confirm stored preferred_language on T1 was NOT mutated to English
+    assert len(tts_calls) == 3
+
+    # Confirm stored preferred_language on T1 was NOT mutated
     with connect(config.DB_PATH) as c:
         pref = c.execute("SELECT preferred_language FROM leads WHERE lead_id='T1'").fetchone()[0]
     assert pref == "Telugu"

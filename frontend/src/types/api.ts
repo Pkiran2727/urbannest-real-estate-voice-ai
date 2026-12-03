@@ -23,6 +23,8 @@ export interface SystemStatusResponse {
   };
   stt: { engine: string; status: string; languages: string[] };
   tts: { provider: string; status: string; voice: string };
+  simulator_tts?: { provider: string; status: string };
+  telephony_tts?: { provider: string; status: string; voice: string };
   telephony: {
     provider: string;
     status: string;

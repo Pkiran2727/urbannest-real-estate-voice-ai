@@ -25,11 +25,13 @@ export function EngineStatus({ status }: { status: SystemStatusResponse }) {
     },
     {
       title: "Text-to-Speech (TTS)",
-      badge: status.tts.status,
+      badge: status.simulator_tts?.status || status.tts.status,
       rows: [
-        ["Configured Provider", status.tts.provider],
-        ["Availability", status.tts.status],
-        ["Configured Voice", status.tts.voice],
+        ["Simulator TTS", status.simulator_tts?.provider || "gTTS (Google Text-to-Speech)"],
+        ["Simulator Status", status.simulator_tts?.status || "Unavailable"],
+        ["Telephony TTS", status.telephony_tts?.provider || "Sarvam Bulbul v3"],
+        ["Telephony TTS Status", status.telephony_tts?.status || "Not Configured"],
+        ["Telephony Voice", status.telephony_tts?.voice || status.tts.voice],
       ],
     },
     {

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -7,8 +8,7 @@ const dialSchema = z.object({
   to_number: z
     .string()
     .trim()
-    .min(8, "Enter a valid E.164 phone number")
-    .regex(/^\+?[0-9]{8,15}$/, "Use E.164 format e.g. +919876543210"),
+    .regex(/^\+[1-9]\d{7,14}$/, "Strict E.164 required: + followed by 8–15 digits (1-9 start)"),
   host_url: z
     .string()
     .trim()
@@ -21,6 +21,8 @@ interface CallControlsProps {
   simEligible: boolean;
   liveEligible: boolean;
   liveStatusLabel: string;
+  storedPhone?: string | null;
+  onTargetNumberChange?: (val: string) => void;
   simLanguage: string;
   onSimLanguageChange: (lang: string) => void;
   simActive: boolean;
@@ -35,6 +37,8 @@ export function CallControls({
   simEligible,
   liveEligible,
   liveStatusLabel,
+  storedPhone,
+  onTargetNumberChange,
   simLanguage,
   onSimLanguageChange,
   simActive,
@@ -47,14 +51,25 @@ export function CallControls({
   const {
     register,
     handleSubmit,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm<DialFormValues>({
     resolver: zodResolver(dialSchema),
     defaultValues: {
-      to_number: "+919999999999",
+      to_number: storedPhone || "",
       host_url: "https://your-ngrok-url.ngrok-free.dev",
     },
   });
+
+  useEffect(() => {
+    setValue("to_number", storedPhone || "");
+  }, [storedPhone, setValue]);
+
+  const watchedNumber = watch("to_number");
+  useEffect(() => {
+    onTargetNumberChange?.(watchedNumber || "");
+  }, [watchedNumber, onTargetNumberChange]);
 
   return (
     <div className="space-y-4">

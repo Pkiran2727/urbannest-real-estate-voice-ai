@@ -42,9 +42,14 @@ export function SystemHealth({ status, isError }: SystemHealthProps) {
       badge: status?.stt.status || "Unavailable",
     },
     {
-      label: "TTS Engine",
-      detail: status?.tts.provider || "Voice Synthesis",
-      badge: status?.tts.status || "Not Configured",
+      label: "Simulator TTS",
+      detail: status?.simulator_tts?.provider || "gTTS (Google Text-to-Speech)",
+      badge: status?.simulator_tts?.status || status?.tts.status || "Unavailable",
+    },
+    {
+      label: "Telephony TTS",
+      detail: status?.telephony_tts?.provider || "Sarvam Bulbul v3",
+      badge: status?.telephony_tts?.status || "Not Configured",
     },
     {
       label: "Telephony Provider",

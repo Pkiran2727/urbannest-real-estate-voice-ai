@@ -24,6 +24,25 @@ const QUICK_RESPONSES = [
   "Do not call me again.",
 ];
 
+const STRICT_E164_RE = /^\+[1-9]\d{7,14}$/;
+const APPROVED_CONSENT_PURPOSES = new Set([
+  "property_sales_call",
+  "real_estate_enquiry_callback",
+  "real_estate_sales_call",
+  "property_enquiry_follow_up",
+  "property_consultation_call",
+  "voice_sales_follow_up",
+  "outbound_voice_enquiry",
+]);
+
+function normalizeE164(phone?: string | null): string {
+  return (phone || "").trim().replace(/[\s\-()]+/g, "");
+}
+
+function isStrictE164(phone: string): boolean {
+  return Boolean(phone) && !phone.toUpperCase().startsWith("TEST-NUM") && STRICT_E164_RE.test(phone);
+}
+
 const TERMINAL_CALL_STATUSES = new Set([
   "COMPLETED",
   "CALLBACK",
@@ -58,6 +77,7 @@ export function CallConsole() {
 
   const [selectedLeadId, setSelectedLeadId] = useState<string>(initialLeadParam || "");
   const [leadSearch, setLeadSearch] = useState("");
+  const [targetNumberInput, setTargetNumberInput] = useState("");
   const [mode, setMode] = useState<"live" | "sim">("live");
   const [activeLiveSid, setActiveLiveSid] = useState<string | null>(null);
   const [isPollingLive, setIsPollingLive] = useState(false);
@@ -121,7 +141,7 @@ export function CallConsole() {
     return { eligible: true, label: "Eligible for Simulation" };
   }, [selectedLead]);
 
-  // Independent Live-Calling Eligibility
+  // Independent Live-Calling Eligibility (mirrors backend 10-point safety policy)
   const liveEligibility = useMemo(() => {
     if (!health?.live_dial_allowed) {
       return { eligible: false, label: "Blocked — Live Dial Disabled" };
@@ -133,18 +153,37 @@ export function CallConsole() {
     if (selectedLead.suppressed === 1 || selectedLead.do_not_call === 1) {
       return { eligible: false, label: "Blocked — DND" };
     }
-    const hasConsentEvidence =
-      Boolean((selectedLead.consent_source || "").trim()) &&
-      Boolean((selectedLead.consent_timestamp || "").trim()) &&
-      Boolean((selectedLead.consent_purpose || "").trim());
-    if (selectedLead.consent_status !== "GRANTED" || !hasConsentEvidence) {
+    const cSrc = (selectedLead.consent_source || "").trim();
+    const cTsRaw = (selectedLead.consent_timestamp || "").trim();
+    const cPurp = (selectedLead.consent_purpose || "").trim().toLowerCase().replace(/[\s\-]+/g, "_");
+    const parsedTs = cTsRaw ? new Date(cTsRaw.replace(" ", "T") + (cTsRaw.includes("Z") || cTsRaw.includes("+") ? "" : "Z")) : null;
+    const tsValid = Boolean(parsedTs && !Number.isNaN(parsedTs.getTime()) && parsedTs.getTime() <= Date.now() + 60000);
+    if (
+      selectedLead.consent_status !== "GRANTED" ||
+      !cSrc ||
+      !tsValid ||
+      !APPROVED_CONSENT_PURPOSES.has(cPurp)
+    ) {
       return { eligible: false, label: "Blocked — Consent" };
     }
     if (selectedLead.live_dial_allowed !== 1) {
       return { eligible: false, label: "Blocked — Live Dial Disabled" };
     }
+    const storedPhone = normalizeE164(selectedLead.phone_number);
+    if (!isStrictE164(storedPhone)) {
+      return { eligible: false, label: "Blocked — Invalid Phone" };
+    }
+    const typedPhone = normalizeE164(targetNumberInput);
+    if (typedPhone) {
+      if (!isStrictE164(typedPhone)) {
+        return { eligible: false, label: "Blocked — Invalid Phone" };
+      }
+      if (typedPhone !== storedPhone) {
+        return { eligible: false, label: "Blocked — Number Mismatch" };
+      }
+    }
     return { eligible: true, label: "Eligible for Live Calling" };
-  }, [health?.live_dial_allowed, selectedLead]);
+  }, [health?.live_dial_allowed, selectedLead, targetNumberInput]);
 
   const { data: liveCalls = [], refetch: refetchLiveCalls } = useLiveCalls(
     mode === "live" && isPollingLive,
@@ -368,6 +407,8 @@ export function CallConsole() {
           simEligible={simEligibility.eligible}
           liveEligible={liveEligibility.eligible}
           liveStatusLabel={liveEligibility.label}
+          storedPhone={selectedLead?.phone_number}
+          onTargetNumberChange={setTargetNumberInput}
           simLanguage={simLanguage}
           onSimLanguageChange={setSimLanguage}
           simActive={simActive}

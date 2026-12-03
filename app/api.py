@@ -377,7 +377,7 @@ def dial_live(req: LiveCallRequest):
             "status": "initiated",
             "call_sid": call.sid,
             "attempt_id": session["attempt_id"],
-            "to": req.to_number,
+            "to": gate["target_number"],
             "from": TWILIO_PHONE_NUMBER,
             "webhook_url": webhook_url
         }
@@ -840,9 +840,18 @@ def get_system_status():
             "languages": ["te-IN", "en-IN", "hi-IN"],
         },
         "tts": {
-            "provider": "Sarvam Bulbul v3 + gTTS Fallback" if sarvam_configured else ("gTTS" if gtts_installed else "Unavailable"),
-            "status": "Configured" if sarvam_configured else ("Available" if gtts_installed else "Not Configured"),
-            "voice": "kavitha (1.18x)" if sarvam_configured else "Google TTS",
+            "provider": "Simulator: gTTS (Google TTS) · Telephony: Sarvam Bulbul v3" if sarvam_configured else ("gTTS (Google TTS)" if gtts_installed else "Unavailable"),
+            "status": "Available" if gtts_installed else ("Configured" if sarvam_configured else "Unavailable"),
+            "voice": "Simulator: gTTS · Telephony: kavitha (1.18x)" if sarvam_configured else "Google TTS",
+        },
+        "simulator_tts": {
+            "provider": "gTTS (Google Text-to-Speech)",
+            "status": "Available" if gtts_installed else "Unavailable",
+        },
+        "telephony_tts": {
+            "provider": "Sarvam Bulbul v3",
+            "status": "Configured" if sarvam_configured else "Not Configured",
+            "voice": "kavitha (1.18x)" if sarvam_configured else "Not Configured",
         },
         "telephony": {
             "provider": "Twilio PSTN",

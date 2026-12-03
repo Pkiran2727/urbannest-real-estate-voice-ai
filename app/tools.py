@@ -1,9 +1,50 @@
 import re
 from typing import Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from .db import connect
 from .property import get_project_facts, search_brochures, check_property_availability
 from . import config
+
+STRICT_E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
+
+APPROVED_VOICE_CONSENT_PURPOSES = frozenset({
+    "property_sales_call",
+    "real_estate_enquiry_callback",
+    "real_estate_sales_call",
+    "property_enquiry_follow_up",
+    "property_consultation_call",
+    "voice_sales_follow_up",
+    "outbound_voice_enquiry",
+})
+
+CONSENT_MAX_AGE_DAYS = 365
+
+
+def _normalize_e164(phone: Optional[str]) -> str:
+    """Strip formatting characters while preserving leading '+' for strict E.164 validation."""
+    if not phone:
+        return ""
+    return re.sub(r"[\s\-()]+", "", str(phone).strip())
+
+
+def _is_strict_e164(phone: str) -> bool:
+    return bool(phone) and not phone.upper().startswith("TEST-NUM") and bool(STRICT_E164_RE.match(phone))
+
+
+def _parse_consent_timestamp(raw_ts: str) -> Optional[datetime]:
+    """Parse ISO/SQLite timestamp into timezone-aware UTC datetime, returning None if malformed."""
+    s = raw_ts.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 def tool_get_property_details(project_name: str) -> Dict[str, Any]:
     """Retrieve verified project facts, floor plans, and prices from SQLite."""
@@ -48,7 +89,12 @@ def tool_check_live_dial_eligibility(
     global_live_dial_allowed: Optional[bool] = None,
     credentials_configured: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Strict 10-point server-side safety gate for live PSTN dialing."""
+    """
+    Strict fail-closed server-side safety gate for live PSTN dialing.
+    Enforces: global flag, telecom creds, non-synthetic lead, DND/suppression,
+    GRANTED consent with valid non-future timestamp & approved voice purpose,
+    lead-level live_dial_allowed=1, strict E.164, and exact DB phone number match.
+    """
     live_global = config.LIVE_DIAL_ALLOWED if global_live_dial_allowed is None else bool(global_live_dial_allowed)
     if not live_global:
         return {"eligible": False, "status_label": "Blocked — Live Dial Disabled", "reason": "Live dialing is disabled globally (LIVE_DIAL_ALLOWED=false)."}
@@ -81,19 +127,44 @@ def tool_check_live_dial_eligibility(
         return {"eligible": False, "status_label": "Blocked — Consent", "reason": f"Explicit consent not granted (consent_status={d.get('consent_status')}).", "lead": d}
 
     c_src = (d.get("consent_source") or "").strip()
-    c_ts = (d.get("consent_timestamp") or "").strip()
-    c_purp = (d.get("consent_purpose") or "").strip()
-    if not c_src or not c_ts or not c_purp or any(bad in c_purp.lower() for bad in ("revoked", "opt_out", "none", "withdrawn")):
-        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent evidence fields (source, timestamp, purpose) are missing or invalid for calling.", "lead": d}
+    c_ts_raw = (d.get("consent_timestamp") or "").strip()
+    c_purp_raw = (d.get("consent_purpose") or "").strip()
+    if not c_src or not c_ts_raw or not c_purp_raw:
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent evidence fields (source, timestamp, purpose) are missing.", "lead": d}
+
+    parsed_ts = _parse_consent_timestamp(c_ts_raw)
+    now_utc = datetime.now(timezone.utc)
+    if parsed_ts is None:
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent timestamp is malformed or unparseable.", "lead": d}
+    if parsed_ts > now_utc + timedelta(minutes=1):
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent timestamp cannot be in the future.", "lead": d}
+    if (now_utc - parsed_ts).days > CONSENT_MAX_AGE_DAYS:
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent timestamp is older than the allowed 365-day policy window.", "lead": d}
+
+    norm_purpose = re.sub(r"[\s\-]+", "_", c_purp_raw.lower())
+    if norm_purpose not in APPROVED_VOICE_CONSENT_PURPOSES:
+        return {
+            "eligible": False,
+            "status_label": "Blocked — Consent",
+            "reason": f"Consent purpose '{c_purp_raw}' does not explicitly authorize outbound voice calling.",
+            "lead": d,
+        }
 
     if d.get("live_dial_allowed") != 1:
         return {"eligible": False, "status_label": "Blocked — Live Dial Disabled", "reason": "Lead-level live_dial_allowed flag is not enabled (live_dial_allowed != 1).", "lead": d}
 
-    phone = (target_number or d.get("phone_number") or "").strip()
-    if not phone or phone.upper().startswith("TEST-NUM") or not re.match(r"^\+?[1-9]\d{7,14}$", phone):
-        return {"eligible": False, "status_label": "Blocked — Invalid Phone", "reason": "Valid E.164 target phone number is required for live dialing.", "lead": d}
+    stored_phone = _normalize_e164(d.get("phone_number"))
+    if not _is_strict_e164(stored_phone):
+        return {"eligible": False, "status_label": "Blocked — Invalid Phone", "reason": "Stored lead phone number is not a valid strict E.164 number (+ followed by 8-15 digits).", "lead": d}
 
-    return {"eligible": True, "status_label": "Eligible for Live Calling", "reason": "All live-dial safety gates passed.", "lead": d, "target_number": phone}
+    if target_number is not None and str(target_number).strip() != "":
+        req_phone = _normalize_e164(target_number)
+        if not _is_strict_e164(req_phone):
+            return {"eligible": False, "status_label": "Blocked — Invalid Phone", "reason": "Target phone number must be strict E.164 (+ followed by 8-15 digits).", "lead": d}
+        if req_phone != stored_phone:
+            return {"eligible": False, "status_label": "Blocked — Number Mismatch", "reason": "Requested target number does not match the selected lead's verified phone number.", "lead": d}
+
+    return {"eligible": True, "status_label": "Eligible for Live Calling", "reason": "All live-dial safety gates passed.", "lead": d, "target_number": stored_phone}
 
 def tool_save_customer_requirements(lead_id: str, fields: Dict[str, Any]) -> Dict[str, Any]:
     """Save customer preferences and requirements into CRM."""
