@@ -53,7 +53,9 @@ export function SystemHealth({ status, isError }: SystemHealthProps) {
     },
     {
       label: "Telephony Provider",
-      detail: status?.telephony.provider || "Twilio PSTN",
+      detail: status?.telephony
+        ? `${status.telephony.provider} · ${status.telephony.credentials_configured ? "Credentials Configured" : "Credentials Missing"}`
+        : "Twilio PSTN",
       badge: status?.telephony.status || "Simulation Mode",
     },
     {

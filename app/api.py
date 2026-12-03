@@ -9,7 +9,7 @@ from .db import init_db, connect
 from .workflow import run_simulation, finalize_simulated_call, run_full_call_simulation
 from .qualification import Qualification, save_outcome, extract_qualification_from_text
 from .config import (
-    LIVE_DIAL_ALLOWED, DATA_DIR, DB_PATH, AUDIO_DIR,
+    LIVE_DIAL_ALLOWED, CONSENT_MAX_AGE_DAYS, DATA_DIR, DB_PATH, AUDIO_DIR,
     OLLAMA_BASE_URL, OLLAMA_MODEL, QDRANT_PATH,
     TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER,
     SARVAM_API_KEY, GROQ_API_KEY, ROOT, DEFAULT_TARGET_PHONE
@@ -857,7 +857,12 @@ def get_system_status():
             "provider": "Twilio PSTN",
             "status": telephony_status,
             "live_dial_allowed": LIVE_DIAL_ALLOWED,
+            "credentials_configured": twilio_creds_ok,
             "caller_id_configured": bool(TWILIO_PHONE_NUMBER),
+        },
+        "consent_policy": {
+            "max_age_days": CONSENT_MAX_AGE_DAYS,
+            "policy_note": "UrbanNest application policy default; requires business/compliance approval.",
         },
         "knowledge_base": qdrant_info,
     }

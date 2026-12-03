@@ -4,7 +4,7 @@ import { Send } from "lucide-react";
 import { toast } from "sonner";
 import { useLeads } from "@/hooks/useLeads";
 import { useLiveCalls } from "@/hooks/useLiveCalls";
-import { useSystemHealth } from "@/hooks/useSystemHealth";
+import { useSystemHealth, useSystemStatus } from "@/hooks/useSystemHealth";
 import { callsService } from "@/services/callsService";
 import { ApiError } from "@/services/apiClient";
 import type { ConversationTurn, SimulationStateResponse } from "@/types/call";
@@ -13,6 +13,7 @@ import { ConversationTranscript } from "./ConversationTranscript";
 import { QualificationPanel, type QualificationSnapshot } from "./QualificationPanel";
 import { CallControls } from "./CallControls";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { evaluateLiveEligibility } from "@/lib/eligibility";
 import { formatBudgetRange, formatIST, maskPhoneNumber } from "@/lib/formatters";
 
 const QUICK_RESPONSES = [
@@ -23,25 +24,6 @@ const QUICK_RESPONSES = [
   "Please call me later.",
   "Do not call me again.",
 ];
-
-const STRICT_E164_RE = /^\+[1-9]\d{7,14}$/;
-const APPROVED_CONSENT_PURPOSES = new Set([
-  "property_sales_call",
-  "real_estate_enquiry_callback",
-  "real_estate_sales_call",
-  "property_enquiry_follow_up",
-  "property_consultation_call",
-  "voice_sales_follow_up",
-  "outbound_voice_enquiry",
-]);
-
-function normalizeE164(phone?: string | null): string {
-  return (phone || "").trim().replace(/[\s\-()]+/g, "");
-}
-
-function isStrictE164(phone: string): boolean {
-  return Boolean(phone) && !phone.toUpperCase().startsWith("TEST-NUM") && STRICT_E164_RE.test(phone);
-}
 
 const TERMINAL_CALL_STATUSES = new Set([
   "COMPLETED",
@@ -74,6 +56,7 @@ export function CallConsole() {
 
   const { data: leads = [] } = useLeads();
   const { data: health } = useSystemHealth();
+  const { data: systemStatus } = useSystemStatus();
 
   const [selectedLeadId, setSelectedLeadId] = useState<string>(initialLeadParam || "");
   const [leadSearch, setLeadSearch] = useState("");
@@ -142,48 +125,23 @@ export function CallConsole() {
   }, [selectedLead]);
 
   // Independent Live-Calling Eligibility (mirrors backend 10-point safety policy)
-  const liveEligibility = useMemo(() => {
-    if (!health?.live_dial_allowed) {
-      return { eligible: false, label: "Blocked — Live Dial Disabled" };
-    }
-    if (!selectedLead) return { eligible: false, label: "Blocked — Consent" };
-    if (selectedLead.is_synthetic === 1) {
-      return { eligible: false, label: "Blocked — Synthetic Record" };
-    }
-    if (selectedLead.suppressed === 1 || selectedLead.do_not_call === 1) {
-      return { eligible: false, label: "Blocked — DND" };
-    }
-    const cSrc = (selectedLead.consent_source || "").trim();
-    const cTsRaw = (selectedLead.consent_timestamp || "").trim();
-    const cPurp = (selectedLead.consent_purpose || "").trim().toLowerCase().replace(/[\s\-]+/g, "_");
-    const parsedTs = cTsRaw ? new Date(cTsRaw.replace(" ", "T") + (cTsRaw.includes("Z") || cTsRaw.includes("+") ? "" : "Z")) : null;
-    const tsValid = Boolean(parsedTs && !Number.isNaN(parsedTs.getTime()) && parsedTs.getTime() <= Date.now() + 60000);
-    if (
-      selectedLead.consent_status !== "GRANTED" ||
-      !cSrc ||
-      !tsValid ||
-      !APPROVED_CONSENT_PURPOSES.has(cPurp)
-    ) {
-      return { eligible: false, label: "Blocked — Consent" };
-    }
-    if (selectedLead.live_dial_allowed !== 1) {
-      return { eligible: false, label: "Blocked — Live Dial Disabled" };
-    }
-    const storedPhone = normalizeE164(selectedLead.phone_number);
-    if (!isStrictE164(storedPhone)) {
-      return { eligible: false, label: "Blocked — Invalid Phone" };
-    }
-    const typedPhone = normalizeE164(targetNumberInput);
-    if (typedPhone) {
-      if (!isStrictE164(typedPhone)) {
-        return { eligible: false, label: "Blocked — Invalid Phone" };
-      }
-      if (typedPhone !== storedPhone) {
-        return { eligible: false, label: "Blocked — Number Mismatch" };
-      }
-    }
-    return { eligible: true, label: "Eligible for Live Calling" };
-  }, [health?.live_dial_allowed, selectedLead, targetNumberInput]);
+  const liveEligibility = useMemo(
+    () =>
+      evaluateLiveEligibility({
+        liveDialAllowed: health?.live_dial_allowed,
+        credentialsConfigured: systemStatus?.telephony?.credentials_configured,
+        consentMaxAgeDays: systemStatus?.consent_policy?.max_age_days,
+        lead: selectedLead,
+        targetNumberInput,
+      }),
+    [
+      health?.live_dial_allowed,
+      systemStatus?.telephony?.credentials_configured,
+      systemStatus?.consent_policy?.max_age_days,
+      selectedLead,
+      targetNumberInput,
+    ]
+  );
 
   const { data: liveCalls = [], refetch: refetchLiveCalls } = useLiveCalls(
     mode === "live" && isPollingLive,

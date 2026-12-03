@@ -17,7 +17,11 @@ APPROVED_VOICE_CONSENT_PURPOSES = frozenset({
     "outbound_voice_enquiry",
 })
 
-CONSENT_MAX_AGE_DAYS = 365
+# Unambiguous full ISO-8601 timestamp with explicit timezone designator (Z or +/-HH:MM / +/-HHMM).
+# Rejects date-only strings and naive timestamps without an explicit timezone offset.
+ISO_TZ_TIMESTAMP_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})$"
+)
 
 
 def _normalize_e164(phone: Optional[str]) -> str:
@@ -32,9 +36,13 @@ def _is_strict_e164(phone: str) -> bool:
 
 
 def _parse_consent_timestamp(raw_ts: str) -> Optional[datetime]:
-    """Parse ISO/SQLite timestamp into timezone-aware UTC datetime, returning None if malformed."""
-    s = raw_ts.strip()
-    if not s:
+    """
+    Parse a full ISO-8601 timestamp with an explicit timezone designator
+    (Z or +/-HH:MM / +/-HHMM) into a UTC-aware datetime.
+    Returns None for date-only, naive, or malformed timestamps.
+    """
+    s = (raw_ts or "").strip()
+    if not s or not ISO_TZ_TIMESTAMP_RE.match(s):
         return None
     if s.endswith("Z"):
         s = s[:-1] + "+00:00"
@@ -43,7 +51,7 @@ def _parse_consent_timestamp(raw_ts: str) -> Optional[datetime]:
     except ValueError:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        return None
     return dt.astimezone(timezone.utc)
 
 def tool_get_property_details(project_name: str) -> Dict[str, Any]:
@@ -88,6 +96,7 @@ def tool_check_live_dial_eligibility(
     db_path: Optional[str] = None,
     global_live_dial_allowed: Optional[bool] = None,
     credentials_configured: Optional[bool] = None,
+    consent_max_age_days: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Strict fail-closed server-side safety gate for live PSTN dialing.
@@ -134,12 +143,13 @@ def tool_check_live_dial_eligibility(
 
     parsed_ts = _parse_consent_timestamp(c_ts_raw)
     now_utc = datetime.now(timezone.utc)
+    max_age_days = config.CONSENT_MAX_AGE_DAYS if consent_max_age_days is None else int(consent_max_age_days)
     if parsed_ts is None:
-        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent timestamp is malformed or unparseable.", "lead": d}
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent timestamp must be a full ISO-8601 timestamp with explicit timezone (e.g. Z or +05:30).", "lead": d}
     if parsed_ts > now_utc + timedelta(minutes=1):
         return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent timestamp cannot be in the future.", "lead": d}
-    if (now_utc - parsed_ts).days > CONSENT_MAX_AGE_DAYS:
-        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent timestamp is older than the allowed 365-day policy window.", "lead": d}
+    if max_age_days <= 0 or (now_utc - parsed_ts) > timedelta(days=max_age_days):
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": f"Consent timestamp is older than the configured {max_age_days}-day UrbanNest policy window.", "lead": d}
 
     norm_purpose = re.sub(r"[\s\-]+", "_", c_purp_raw.lower())
     if norm_purpose not in APPROVED_VOICE_CONSENT_PURPOSES:

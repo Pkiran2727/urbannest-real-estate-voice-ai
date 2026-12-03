@@ -3,12 +3,15 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { PhoneCall, Play, RotateCcw } from "lucide-react";
+import { isStrictE164, normalizeE164 } from "@/lib/eligibility";
 
 const dialSchema = z.object({
   to_number: z
     .string()
-    .trim()
-    .regex(/^\+[1-9]\d{7,14}$/, "Strict E.164 required: + followed by 8–15 digits (1-9 start)"),
+    .transform((val) => normalizeE164(val))
+    .refine((val) => isStrictE164(val), {
+      message: "Strict E.164 required: + followed by 8–15 digits (1-9 start)",
+    }),
   host_url: z
     .string()
     .trim()
@@ -48,6 +51,8 @@ export function CallControls({
   onResetSim,
   onDialLive,
 }: CallControlsProps) {
+  const normalizedStoredPhone = normalizeE164(storedPhone);
+
   const {
     register,
     handleSubmit,
@@ -57,14 +62,14 @@ export function CallControls({
   } = useForm<DialFormValues>({
     resolver: zodResolver(dialSchema),
     defaultValues: {
-      to_number: storedPhone || "",
+      to_number: normalizedStoredPhone,
       host_url: "https://your-ngrok-url.ngrok-free.dev",
     },
   });
 
   useEffect(() => {
-    setValue("to_number", storedPhone || "");
-  }, [storedPhone, setValue]);
+    setValue("to_number", normalizedStoredPhone);
+  }, [normalizedStoredPhone, setValue]);
 
   const watchedNumber = watch("to_number");
   useEffect(() => {

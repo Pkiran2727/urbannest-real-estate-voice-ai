@@ -40,6 +40,7 @@ export function EngineStatus({ status }: { status: SystemStatusResponse }) {
       rows: [
         ["Provider", status.telephony.provider],
         ["Live Dialing Permission", status.telephony.live_dial_allowed ? "Allowed" : "Blocked (Simulation)"],
+        ["Twilio Credentials", status.telephony.credentials_configured ? "Configured" : "Missing"],
         ["Caller ID Configured", status.telephony.caller_id_configured ? "Configured" : "Not Configured"],
       ],
     },

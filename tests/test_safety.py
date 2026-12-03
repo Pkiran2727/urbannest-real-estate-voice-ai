@@ -243,3 +243,149 @@ def test_qualification_extraction_heuristics():
     assert q_rent.preferred_location is None
     assert q_rent.bhk is None
     assert q_rent.interest != "HOT"
+
+
+def test_consent_timestamp_and_expiry_policy_consistency(monkeypatch):
+    import json
+    import subprocess
+    from datetime import datetime, timedelta, timezone
+    from app.tools import tool_check_live_dial_eligibility
+
+    now_utc = datetime.now(timezone.utc)
+    ts_utc_z = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts_pos_offset = now_utc.astimezone(timezone(timedelta(hours=5, minutes=30))).isoformat()
+    ts_neg_offset = now_utc.astimezone(timezone(timedelta(hours=-5))).isoformat()
+    ts_naive = now_utc.strftime("%Y-%m-%dT%H:%M:%S")
+    ts_date_only = now_utc.strftime("%Y-%m-%d")
+    ts_45d_old = (now_utc - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts_400d_old = (now_utc - timedelta(days=400)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    with connect(config.DB_PATH) as c:
+        rows = [
+            ("TS-Z", "TS Z", "+919876500001", "GRANTED", "Web Form", ts_utc_z, "Property Sales Call", 0, 1, 0, 0),
+            ("TS-POS", "TS Pos", "+919876500002", "GRANTED", "Web Form", ts_pos_offset, "Property Sales Call", 0, 1, 0, 0),
+            ("TS-NEG", "TS Neg", "+919876500003", "GRANTED", "Web Form", ts_neg_offset, "Property Sales Call", 0, 1, 0, 0),
+            ("TS-NAIVE", "TS Naive", "+919876500004", "GRANTED", "Web Form", ts_naive, "Property Sales Call", 0, 1, 0, 0),
+            ("TS-DATE", "TS Date", "+919876500005", "GRANTED", "Web Form", ts_date_only, "Property Sales Call", 0, 1, 0, 0),
+            ("TS-45D", "TS 45d", "+919876500006", "GRANTED", "Web Form", ts_45d_old, "Property Sales Call", 0, 1, 0, 0),
+            ("TS-400D", "TS 400d", "+919876500007", "GRANTED", "Web Form", ts_400d_old, "Property Sales Call", 0, 1, 0, 0),
+            ("FMT-PHONE", "Formatted Phone", "+91 98765-00008", "GRANTED", "Web Form", ts_utc_z, "Property Sales Call", 0, 1, 0, 0),
+        ]
+        c.executemany("""
+            INSERT INTO leads(
+                lead_id, name, phone_number, consent_status, consent_source, consent_timestamp, consent_purpose,
+                is_synthetic, live_dial_allowed, suppressed, do_not_call
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        """, rows)
+        c.commit()
+
+    # Backend checks
+    assert tool_check_live_dial_eligibility("TS-Z", global_live_dial_allowed=True, credentials_configured=True)["eligible"] is True
+    assert tool_check_live_dial_eligibility("TS-POS", global_live_dial_allowed=True, credentials_configured=True)["eligible"] is True
+    assert tool_check_live_dial_eligibility("TS-NEG", global_live_dial_allowed=True, credentials_configured=True)["eligible"] is True
+
+    naive_res = tool_check_live_dial_eligibility("TS-NAIVE", global_live_dial_allowed=True, credentials_configured=True)
+    assert naive_res["eligible"] is False and naive_res["status_label"] == "Blocked — Consent"
+
+    date_res = tool_check_live_dial_eligibility("TS-DATE", global_live_dial_allowed=True, credentials_configured=True)
+    assert date_res["eligible"] is False and date_res["status_label"] == "Blocked — Consent"
+
+    expired_res = tool_check_live_dial_eligibility("TS-400D", global_live_dial_allowed=True, credentials_configured=True)
+    assert expired_res["eligible"] is False and expired_res["status_label"] == "Blocked — Consent"
+
+    # Configurable expiry via config.CONSENT_MAX_AGE_DAYS
+    monkeypatch.setattr(config, "CONSENT_MAX_AGE_DAYS", 90)
+    assert tool_check_live_dial_eligibility("TS-45D", global_live_dial_allowed=True, credentials_configured=True)["eligible"] is True
+    monkeypatch.setattr(config, "CONSENT_MAX_AGE_DAYS", 30)
+    assert tool_check_live_dial_eligibility("TS-45D", global_live_dial_allowed=True, credentials_configured=True)["eligible"] is False
+    monkeypatch.setattr(config, "CONSENT_MAX_AGE_DAYS", 0)
+    assert tool_check_live_dial_eligibility("TS-Z", global_live_dial_allowed=True, credentials_configured=True)["eligible"] is False
+    monkeypatch.setattr(config, "CONSENT_MAX_AGE_DAYS", 365)
+
+    # Formatted stored phone number normalization & matching
+    fmt_ok = tool_check_live_dial_eligibility(
+        "FMT-PHONE", target_number="+919876500008", global_live_dial_allowed=True, credentials_configured=True
+    )
+    assert fmt_ok["eligible"] is True and fmt_ok["target_number"] == "+919876500008"
+
+    # Frontend parity check executing frontend/src/lib/eligibility.ts directly via Node
+    elig_path = Path(__file__).resolve().parents[1] / "frontend" / "src" / "lib" / "eligibility.ts"
+    node_script = f"""
+import {{ evaluateLiveEligibility, normalizeE164, isStrictE164 }} from {json.dumps(elig_path.as_uri())};
+
+const baseLead = (overrides) => ({{
+  lead_id: "L1",
+  name: "Test",
+  phone_number: "+919876500001",
+  consent_status: "GRANTED",
+  consent_source: "Web Form",
+  consent_timestamp: {json.dumps(ts_utc_z)},
+  consent_purpose: "Property Sales Call",
+  is_synthetic: 0,
+  live_dial_allowed: 1,
+  suppressed: 0,
+  do_not_call: 0,
+  ...overrides,
+}});
+
+const checks = {{
+  posOffset: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ consent_timestamp: {json.dumps(ts_pos_offset)} }}) }}),
+  negOffset: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ consent_timestamp: {json.dumps(ts_neg_offset)} }}) }}),
+  naive: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ consent_timestamp: {json.dumps(ts_naive)} }}) }}),
+  dateOnly: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ consent_timestamp: {json.dumps(ts_date_only)} }}) }}),
+  expiredDefault: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ consent_timestamp: {json.dumps(ts_400d_old)} }}) }}),
+  config90: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, consentMaxAgeDays: 90, lead: baseLead({{ consent_timestamp: {json.dumps(ts_45d_old)} }}) }}),
+  config30: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, consentMaxAgeDays: 30, lead: baseLead({{ consent_timestamp: {json.dumps(ts_45d_old)} }}) }}),
+  formattedPhone: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ phone_number: "+91 98765-00008" }}), targetNumberInput: "+919876500008" }}),
+  normalizedStr: normalizeE164("+91 (987) 650-0008"),
+  strictOk: isStrictE164(normalizeE164("+91 98765-00008")),
+  missingCreds: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: false, lead: baseLead({{}}) }}),
+}};
+console.log(JSON.stringify(checks));
+"""
+    proc = subprocess.run(
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", node_script],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    fe = json.loads(proc.stdout.strip())
+    assert fe["posOffset"]["eligible"] is True
+    assert fe["negOffset"]["eligible"] is True
+    assert fe["naive"] == {"eligible": False, "label": "Blocked — Consent"}
+    assert fe["dateOnly"] == {"eligible": False, "label": "Blocked — Consent"}
+    assert fe["expiredDefault"] == {"eligible": False, "label": "Blocked — Consent"}
+    assert fe["config90"]["eligible"] is True
+    assert fe["config30"] == {"eligible": False, "label": "Blocked — Consent"}
+    assert fe["formattedPhone"]["eligible"] is True
+    assert fe["normalizedStr"] == "+919876500008" and fe["strictOk"] is True
+    assert fe["missingCreds"] == {"eligible": False, "label": "Blocked — Telecom Credentials Missing"}
+
+
+def test_system_status_twilio_credentials_indicator(monkeypatch):
+    import app.api as api_mod
+
+    client = TestClient(app)
+
+    # Missing Twilio credentials reflected safely as boolean without leaking secrets
+    monkeypatch.setattr(api_mod, "LIVE_DIAL_ALLOWED", True)
+    monkeypatch.setattr(api_mod, "TWILIO_ACCOUNT_SID", "")
+    monkeypatch.setattr(api_mod, "TWILIO_AUTH_TOKEN", "")
+    monkeypatch.setattr(api_mod, "TWILIO_PHONE_NUMBER", "")
+    res_missing = client.get("/system/status")
+    assert res_missing.status_code == 200
+    body_missing = res_missing.json()
+    assert body_missing["telephony"]["credentials_configured"] is False
+    assert body_missing["telephony"]["status"] == "Not Configured"
+    assert body_missing["consent_policy"]["max_age_days"] == api_mod.CONSENT_MAX_AGE_DAYS
+
+    # Configured Twilio credentials reflected as True
+    monkeypatch.setattr(api_mod, "TWILIO_ACCOUNT_SID", "AC_MOCK_123")
+    monkeypatch.setattr(api_mod, "TWILIO_AUTH_TOKEN", "TOK_MOCK_456")
+    monkeypatch.setattr(api_mod, "TWILIO_PHONE_NUMBER", "+15005550006")
+    res_ok = client.get("/system/status")
+    assert res_ok.status_code == 200
+    body_ok = res_ok.json()
+    assert body_ok["telephony"]["credentials_configured"] is True
+    assert body_ok["telephony"]["status"] == "Live Dial Enabled"
+    assert "AC_MOCK_123" not in res_ok.text and "TOK_MOCK_456" not in res_ok.text

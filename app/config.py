@@ -15,6 +15,10 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:1b")
 OLLAMA_NUM_GPU = int(os.getenv("OLLAMA_NUM_GPU", "0"))
 OLLAMA_NUM_THREAD = int(os.getenv("OLLAMA_NUM_THREAD", "8"))
 LIVE_DIAL_ALLOWED = os.getenv("LIVE_DIAL_ALLOWED", "false").lower() == "true"
+# UrbanNest application-level consent validity window (in days).
+# NOTE: This is an internal application policy default, NOT a universal legal
+# validity period; business/compliance sign-off is required before production use.
+CONSENT_MAX_AGE_DAYS = int(os.getenv("CONSENT_MAX_AGE_DAYS", "365"))
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
 TWILIO_PHONE_NUMBER = os.getenv("TWILIO_PHONE_NUMBER", "")

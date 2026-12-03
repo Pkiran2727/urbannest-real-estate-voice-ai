@@ -29,7 +29,12 @@ export interface SystemStatusResponse {
     provider: string;
     status: string;
     live_dial_allowed: boolean;
+    credentials_configured: boolean;
     caller_id_configured: boolean;
+  };
+  consent_policy?: {
+    max_age_days: number;
+    policy_note?: string;
   };
   knowledge_base: { status: string; collection: string; points_count: number };
 }
