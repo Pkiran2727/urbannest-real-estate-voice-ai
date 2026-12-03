@@ -77,7 +77,7 @@ export function evaluateLiveEligibility({
   if (!lead) {
     return { eligible: false, label: "Blocked — Consent" };
   }
-  if (lead.is_synthetic === 1) {
+  if (lead.is_synthetic !== 0) {
     return { eligible: false, label: "Blocked — Synthetic Record" };
   }
   if (lead.suppressed === 1 || lead.do_not_call === 1) {

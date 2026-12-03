@@ -1,4 +1,5 @@
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException, Query, Request, Response, Form
@@ -38,10 +39,17 @@ if not logger.handlers:
 _SARVAM_TTS_SESSION = requests.Session()
 _LIVE_CALL_SESSIONS: Dict[str, Dict[str, Any]] = {}
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="UrbanNest Properties — Agentic AI Voice Calling & CRM API",
     description="Local-first agentic voice calling and lead qualification system for real estate.",
-    version="2.0.0"
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -101,8 +109,6 @@ def synthesize_sarvam_telugu_audio(text: str) -> Optional[str]:
     except Exception as e:
         logger.warning("Sarvam synthesis exception: %s", e)
     return None
-
-init_db()
 
 class SimulateRequest(BaseModel):
     lead_id: str

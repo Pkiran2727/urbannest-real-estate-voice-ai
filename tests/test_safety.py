@@ -245,7 +245,7 @@ def test_qualification_extraction_heuristics():
     assert q_rent.interest != "HOT"
 
 
-def test_consent_timestamp_and_expiry_policy_consistency(monkeypatch):
+def test_consent_timestamp_and_expiry_policy_consistency(tmp_path, monkeypatch):
     import json
     import subprocess
     from datetime import datetime, timedelta, timezone
@@ -308,10 +308,19 @@ def test_consent_timestamp_and_expiry_policy_consistency(monkeypatch):
     )
     assert fmt_ok["eligible"] is True and fmt_ok["target_number"] == "+919876500008"
 
-    # Frontend parity check executing frontend/src/lib/eligibility.ts directly via Node
-    elig_path = Path(__file__).resolve().parents[1] / "frontend" / "src" / "lib" / "eligibility.ts"
+    # Frontend parity check: transpile eligibility.ts with esbuild (Node 20+ compatible)
+    root_dir = Path(__file__).resolve().parents[1]
+    elig_path = root_dir / "frontend" / "src" / "lib" / "eligibility.ts"
+    esbuild_bin = root_dir / "frontend" / "node_modules" / ".bin" / "esbuild"
+    compiled_js = tmp_path / "eligibility.mjs"
+    subprocess.run(
+        [str(esbuild_bin), str(elig_path), "--format=esm", f"--outfile={compiled_js}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     node_script = f"""
-import {{ evaluateLiveEligibility, normalizeE164, isStrictE164 }} from {json.dumps(elig_path.as_uri())};
+import {{ evaluateLiveEligibility, normalizeE164, isStrictE164 }} from {json.dumps(compiled_js.as_uri())};
 
 const baseLead = (overrides) => ({{
   lead_id: "L1",
@@ -340,11 +349,15 @@ const checks = {{
   normalizedStr: normalizeE164("+91 (987) 650-0008"),
   strictOk: isStrictE164(normalizeE164("+91 98765-00008")),
   missingCreds: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: false, lead: baseLead({{}}) }}),
+  synNull: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ is_synthetic: null }}) }}),
+  synUndef: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ is_synthetic: undefined }}) }}),
+  synStrZero: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ is_synthetic: "0" }}) }}),
+  synTwo: evaluateLiveEligibility({{ liveDialAllowed: true, credentialsConfigured: true, lead: baseLead({{ is_synthetic: 2 }}) }}),
 }};
 console.log(JSON.stringify(checks));
 """
     proc = subprocess.run(
-        ["node", "--experimental-strip-types", "--input-type=module", "-e", node_script],
+        ["node", "--input-type=module", "-e", node_script],
         capture_output=True,
         text=True,
         check=True,
@@ -360,6 +373,8 @@ console.log(JSON.stringify(checks));
     assert fe["formattedPhone"]["eligible"] is True
     assert fe["normalizedStr"] == "+919876500008" and fe["strictOk"] is True
     assert fe["missingCreds"] == {"eligible": False, "label": "Blocked — Telecom Credentials Missing"}
+    for key in ("synNull", "synUndef", "synStrZero", "synTwo"):
+        assert fe[key] == {"eligible": False, "label": "Blocked — Synthetic Record"}
 
 
 def test_system_status_twilio_credentials_indicator(monkeypatch):
@@ -389,3 +404,22 @@ def test_system_status_twilio_credentials_indicator(monkeypatch):
     assert body_ok["telephony"]["credentials_configured"] is True
     assert body_ok["telephony"]["status"] == "Live Dial Enabled"
     assert "AC_MOCK_123" not in res_ok.text and "TOK_MOCK_456" not in res_ok.text
+
+
+def test_api_import_does_not_initialize_db_until_lifespan(tmp_path, monkeypatch):
+    import importlib
+    import app.api as api_mod
+
+    isolated_db = tmp_path / "lifespan_only.db"
+    monkeypatch.setattr(config, "DB_PATH", isolated_db)
+    assert not isolated_db.exists()
+
+    # Re-importing app.api must NOT create or initialize isolated_db
+    importlib.reload(api_mod)
+    assert not isolated_db.exists()
+
+    # FastAPI lifespan startup initializes isolated_db cleanly
+    with TestClient(api_mod.app) as client:
+        res = client.get("/health")
+        assert res.status_code == 200
+    assert isolated_db.exists()
