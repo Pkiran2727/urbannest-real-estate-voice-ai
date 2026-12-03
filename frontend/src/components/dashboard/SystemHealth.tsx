@@ -27,15 +27,14 @@ export function SystemHealth({ status, isError }: SystemHealthProps) {
     },
     {
       label: "Configured LLM",
-      detail: status?.cloud_llm.sarvam_configured
-        ? "Sarvam 105B / Groq / Ollama"
-        : status?.ollama.configured_model || "Local Model",
-      badge:
-        status?.cloud_llm.status === "Configured"
-          ? "Configured"
-          : status?.ollama.model_available
-          ? "Connected"
-          : "Unavailable",
+      detail: status?.ollama.configured_model
+        ? `Ollama (${status.ollama.configured_model})${status.cloud_llm.groq_configured ? " + Groq" : ""}`
+        : "Local Ollama",
+      badge: status?.ollama.model_available
+        ? "Connected"
+        : status?.cloud_llm.groq_configured
+        ? "Configured"
+        : "Unavailable",
     },
     {
       label: "STT Engine",

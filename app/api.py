@@ -16,8 +16,8 @@ from .config import (
 )
 from .ingestion import ingest_folder
 from .property import build_structured, build_vector_kb, list_all_projects, get_project_facts, search_brochures
-from .tools import tool_check_eligibility
-from .voice import llm_reply, detect_language, get_sarvam_audio_path
+from .tools import tool_check_eligibility, tool_check_live_dial_eligibility
+from .voice import llm_reply, detect_language, get_sarvam_audio_path, generate_voice_audio
 
 import hashlib
 import base64
@@ -199,25 +199,38 @@ def simulate_turn(req: SimulateRequest):
         raise HTTPException(400, str(e))
 
 @app.post("/call/start")
-def start_call(lead_id: str):
+def start_call(lead_id: str, language: Optional[str] = Query(default=None)):
     gate = tool_check_eligibility(lead_id)
     if not gate["eligible"]:
         raise HTTPException(403, f"Lead not eligible for call simulation: {gate['reason']}")
     lead = gate["lead"]
-    lang = lead.get("preferred_language", "Telugu") or "Telugu"
-    greeting = (
-        f"నమస్కారం {lead.get('name', 'కస్టమర్')} గారు! నేను అర్బన్‌నెస్ట్ ప్రాపర్టీస్ నుంచి మాట్లాడుతున్నాను. "
-        "మీరు హైదరాబాద్ లో మా రెసిడెన్షియల్ ప్రాజెక్ట్స్ గురించి ఎంక్వైరీ చేశారు. మీకు ఏ లొకేషన్ మరియు BHK లో ఇంట్రెస్ట్ ఉంది?"
-        if lang == "Telugu" else
-        f"Hello {lead.get('name', 'Customer')}! This is UrbanNest Properties' automated assistant calling regarding your real estate inquiry in Hyderabad. Which project or location are you interested in?"
-    )
+    lang = (language or lead.get("preferred_language", "Telugu") or "Telugu").strip()
+    lang_norm = lang.lower()
+    if lang_norm == "telugu":
+        greeting = (
+            f"నమస్కారం {lead.get('name', 'కస్టమర్')} గారు! నేను అర్బన్‌నెస్ట్ ప్రాపర్టీస్ నుంచి మాట్లాడుతున్నాను. "
+            "మీరు హైదరాబాద్ లో మా రెసిడెన్షియల్ ప్రాజెక్ట్స్ గురించి ఎంక్వైరీ చేశారు. మీకు ఏ లొకేషన్ మరియు BHK లో ఇంట్రెస్ట్ ఉంది?"
+        )
+    elif lang_norm == "hindi":
+        greeting = (
+            f"सादर नमस्ते {lead.get('name', 'जी')}! मैं अर्बननेस्ट प्रॉपर्टीज से बात कर रही हूँ। "
+            "आपने हैदराबाद में हमारे आवासीय प्रोजेक्ट्स के बारे में पूछताछ की थी। आप किस लोकेशन और BHK में रुचि रखते हैं?"
+        )
+    else:
+        greeting = (
+            f"Hello {lead.get('name', 'Customer')}! This is UrbanNest Properties' automated assistant calling regarding your real estate inquiry in Hyderabad. "
+            "Which project or location are you interested in?"
+        )
+
+    audio_path = generate_voice_audio(greeting, lang)
     return {
         "call_status": "CONNECTED",
         "lead_id": lead_id,
         "lead_name": lead.get("name"),
         "language": lang,
         "assistant_greeting": greeting,
-        "turns": [{"role": "assistant", "text": greeting}]
+        "assistant_audio_path": audio_path,
+        "turns": [{"role": "assistant", "text": greeting, "audio": audio_path}],
     }
 
 @app.post("/call/turn")
@@ -336,11 +349,16 @@ class LiveCallRequest(BaseModel):
 
 @app.post("/dial")
 def dial_live(req: LiveCallRequest):
-    """Initiate a live phone call to customer via Twilio."""
-    if not LIVE_DIAL_ALLOWED:
-        raise HTTPException(403, "Live dialing is disabled in configuration.")
-    if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN or not TWILIO_PHONE_NUMBER:
-        raise HTTPException(400, "Twilio credentials are not configured.")
+    """Initiate a live phone call to customer via Twilio after strict 10-point safety gating."""
+    creds_ok = bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_PHONE_NUMBER)
+    gate = tool_check_live_dial_eligibility(
+        lead_id=req.lead_id or "",
+        target_number=req.to_number,
+        global_live_dial_allowed=LIVE_DIAL_ALLOWED,
+        credentials_configured=creds_ok,
+    )
+    if not gate["eligible"]:
+        raise HTTPException(403, gate["reason"])
     if not req.host_url:
         raise HTTPException(400, "host_url (ngrok public URL) is required for Twilio webhooks.")
 
@@ -350,7 +368,7 @@ def dial_live(req: LiveCallRequest):
         webhook_url = f"{req.host_url.rstrip('/')}/twilio/voice?lead_id={req.lead_id}"
         call = client.calls.create(
             url=webhook_url,
-            to=req.to_number,
+            to=gate["target_number"],
             from_=TWILIO_PHONE_NUMBER
         )
         session = _load_or_init_live_session(call.sid, req.lead_id)
@@ -772,8 +790,9 @@ def get_system_status():
     except Exception:
         pass
 
-    # 3. Qdrant Knowledge Base check
+    # 3. Qdrant Knowledge Base check (always close client cleanly)
     qdrant_info: Dict[str, Any] = {"status": "Unavailable", "collection": "urbannest_brochures", "points_count": 0}
+    qc = None
     try:
         from qdrant_client import QdrantClient
         qc = QdrantClient(path=str(QDRANT_PATH))
@@ -786,34 +805,48 @@ def get_system_status():
             qdrant_info["status"] = "Configured"
     except Exception:
         pass
+    finally:
+        if qc is not None:
+            try:
+                qc.close()
+            except Exception:
+                pass
 
-    # 4. STT / TTS checks
+    # 4. STT / TTS / Telephony checks (distinguishing configuration vs connectivity)
     faster_whisper_installed = importlib.util.find_spec("faster_whisper") is not None
     gtts_installed = importlib.util.find_spec("gtts") is not None
     sarvam_configured = bool(SARVAM_API_KEY)
+    twilio_creds_ok = bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_PHONE_NUMBER)
+
+    if LIVE_DIAL_ALLOWED and twilio_creds_ok:
+        telephony_status = "Live Dial Enabled"
+    elif LIVE_DIAL_ALLOWED and not twilio_creds_ok:
+        telephony_status = "Not Configured"
+    else:
+        telephony_status = "Simulation Mode"
 
     return {
-        "backend": {"status": "Connected", "mode": "Live Mode" if LIVE_DIAL_ALLOWED else "Simulation Mode"},
+        "backend": {"status": "Connected", "mode": "Live Dial Enabled" if LIVE_DIAL_ALLOWED else "Simulation Mode"},
         "database": sqlite_info,
         "ollama": ollama_info,
         "cloud_llm": {
             "sarvam_configured": sarvam_configured,
             "groq_configured": bool(GROQ_API_KEY),
-            "status": "Configured" if (sarvam_configured or GROQ_API_KEY) else "Not Configured",
+            "status": "Configured" if GROQ_API_KEY else "Not Configured",
         },
         "stt": {
-            "engine": "Twilio Speech Recognition + Faster-Whisper (CPU)" if faster_whisper_installed else "Twilio Speech Recognition",
-            "status": "Connected" if LIVE_DIAL_ALLOWED else ("Configured" if faster_whisper_installed else "Unavailable"),
+            "engine": "Faster-Whisper (CPU) + Twilio STT" if faster_whisper_installed else "Twilio Speech Recognition",
+            "status": "Available" if faster_whisper_installed else ("Configured" if twilio_creds_ok else "Unavailable"),
             "languages": ["te-IN", "en-IN", "hi-IN"],
         },
         "tts": {
             "provider": "Sarvam Bulbul v3 + gTTS Fallback" if sarvam_configured else ("gTTS" if gtts_installed else "Unavailable"),
-            "status": "Configured" if (sarvam_configured or gtts_installed) else "Not Configured",
+            "status": "Configured" if sarvam_configured else ("Available" if gtts_installed else "Not Configured"),
             "voice": "kavitha (1.18x)" if sarvam_configured else "Google TTS",
         },
         "telephony": {
             "provider": "Twilio PSTN",
-            "status": "Live Mode" if (LIVE_DIAL_ALLOWED and TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN) else "Simulation Mode",
+            "status": telephony_status,
             "live_dial_allowed": LIVE_DIAL_ALLOWED,
             "caller_id_configured": bool(TWILIO_PHONE_NUMBER),
         },

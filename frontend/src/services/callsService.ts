@@ -16,8 +16,10 @@ export const callsService = {
     return apiGet<CallOutcome[]>(`/live-calls?limit=${limit}`);
   },
 
-  startSimulation(leadId: string): Promise<CallStartResponse> {
-    return apiPost<CallStartResponse>(`/call/start?lead_id=${encodeURIComponent(leadId)}`);
+  startSimulation(leadId: string, language?: string): Promise<CallStartResponse> {
+    const q = new URLSearchParams({ lead_id: leadId });
+    if (language) q.set("language", language);
+    return apiPost<CallStartResponse>(`/call/start?${q.toString()}`);
   },
 
   sendTurn(payload: {

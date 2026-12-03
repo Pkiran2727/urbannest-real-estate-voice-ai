@@ -1,48 +1,44 @@
-# UrbanNest Properties — Agentic AI Voice Calling MVP
+# UrbanNest Properties — Agentic AI Voice Calling & CRM Platform
 
-A local-first, **simulation-only** real-estate outbound voice assistant reference project.
-It combines the previously delivered synthetic dataset, CRM ingestion, property knowledge
-base, and Steps 4–12 in one repository.
+A real-estate outbound voice AI and CRM operations platform combining a **React + TypeScript SaaS frontend** (primary UI), a **FastAPI backend**, **SQLite** ground-truth CRM & property inventory, **Qdrant** brochure retrieval, **LangGraph** 11-node orchestration, and an optional **Streamlit** fallback console.
 
 ## Important safety boundary
-- This package is configured for **local/browser simulation only**.
-- `LIVE_DIAL_ALLOWED` defaults to `false`; the backend rejects live dialing.
-- Synthetic records use non-dialable `TEST-NUM-*` identifiers. Never replace them with
-  real phone numbers or connect this dataset to a dialer.
-- Actual PSTN/mobile calling requires a properly authorized telecom provider and applicable
-  Indian regulatory compliance, consent, DND/suppression checks and approved calling setup.
-  This project does not implement or authorize that.
-- Do not treat a phone number in a spreadsheet as proof of consent. Unknown, withdrawn,
-  revoked or suppressed leads must not be contacted.
-- Property facts/prices/availability are illustrative. Current price and availability are
-  read from SQLite, never inferred from vector search.
+- By default, `LIVE_DIAL_ALLOWED` is `false`; live PSTN dialing is blocked by both server-side 10-point eligibility gating (`app/tools.py` `tool_check_live_dial_eligibility`) and frontend controls.
+- Synthetic records (`is_synthetic=1`, `TEST-NUM-*`) are strictly prohibited from live dialing.
+- Actual PSTN/mobile calling requires `LIVE_DIAL_ALLOWED=true`, configured Twilio credentials, non-synthetic lead status (`is_synthetic=0`), `live_dial_allowed=1`, valid consent evidence (`consent_source`, `consent_timestamp`, `consent_purpose`), and zero DND/suppression flags.
+- Property prices and unit availability are always grounded in SQLite (`data/urbannest.db`), never inferred from vector search alone.
 
 ## Architecture
-1. Excel/CSV CRM -> validation, stable `lead_id` upsert, opt-out handling.
-2. Property CSV/PDFs -> SQLite structured facts + local Qdrant brochure retrieval.
-3. LangGraph -> deterministic eligibility gate, bounded conversation, qualification,
-   CRM update and call outcome.
-4. Voice adapter -> optional local Ollama LLM, optional STT/TTS; text simulation always works.
-5. FastAPI -> local backend API.
-6. Streamlit -> local operations dashboard.
-7. Tests -> consent gate, suppression, idempotency basics and API safeguards.
+1. **Primary Frontend (`frontend/`)**: React 19, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router, Recharts, Zod.
+2. **Backend API (`app/api.py`)**: FastAPI (`http://localhost:8005`) serving CRM, simulation, live telephony webhooks, audio assets, and read-only operational health endpoints.
+3. **Orchestration (`app/workflow.py`)**: LangGraph 11-node deterministic eligibility gate, RAG, multi-turn qualification, and CRM outcome persistence.
+4. **CRM & Property KB (`app/db.py`, `app/property.py`)**: SQLite structured facts + local Qdrant PDF brochure vectors.
+5. **Voice (`app/voice.py`)**: Multi-lingual (Telugu, English, Hindi) conversational adapters with Sarvam Bulbul v3 / gTTS and Ollama / Groq support.
+6. **Fallback UI (`app/dashboard.py`)**: Legacy Streamlit operations console (`http://localhost:8501`).
 
-## Quick start
-Use Python 3.11/3.12. The virtual environment `.venv` is pre-configured and ready.
+## Quick start & Startup Order
+Use Python 3.11/3.12 (`.venv`) and Node.js 20+.
 
 ```bash
-# 1. Start the FastAPI Backend (Port 8005)
+# 1. Start the FastAPI Backend first (Port 8005)
 ./run_api.sh
 
-# 2. Start the New React SaaS Frontend (Port 5173)
+# 2. Start the Primary React SaaS Frontend (Port 5173)
 cd frontend
 cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8005
-npm install
-npm run dev
+npm ci
+npm run build          # Verify TypeScript + production bundle
+npm run dev            # Dev server on http://localhost:5173
 
-# 3. Fallback Streamlit Operations Dashboard (Port 8501)
+# 3. Fallback Streamlit Operations Dashboard (Optional, Port 8501)
 ./run_dashboard.sh
 ```
+
+## Call Simulation Workflow
+1. Open **AI Call Studio** (`/call-studio`) in the React UI.
+2. Select a consent-granted synthetic lead and choose the simulator language (`Telugu`, `English`, or `Hindi`, defaulting to the lead's preference without mutating stored CRM data).
+3. Click **Start Simulation** (`POST /call/start`) to hear the generated greeting audio and send utterances or quick responses via `POST /call/turn`.
+4. Inspect live extracted qualification metrics (Location, BHK, Budget, Site Visit, Interest) and saved transcripts in **Leads & CRM** (`/leads/:leadId`).
 
 Or run via python module directly:
 ```bash

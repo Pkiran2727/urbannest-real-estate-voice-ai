@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Send, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Send } from "lucide-react";
 import { toast } from "sonner";
 import { useLeads } from "@/hooks/useLeads";
 import { useLiveCalls } from "@/hooks/useLiveCalls";
@@ -23,6 +23,16 @@ const QUICK_RESPONSES = [
   "Please call me later.",
   "Do not call me again.",
 ];
+
+const TERMINAL_CALL_STATUSES = new Set([
+  "COMPLETED",
+  "CALLBACK",
+  "NOT_INTERESTED",
+  "DO_NOT_CALL",
+  "HUMAN_HANDOFF",
+  "FAILED",
+  "NO_ANSWER",
+]);
 
 function parseLiveTranscript(raw?: string | null): ConversationTurn[] {
   return (raw || "")
@@ -62,11 +72,6 @@ export function CallConsole() {
   const [isSendingTurn, setIsSendingTurn] = useState(false);
   const [isDialingLive, setIsDialingLive] = useState(false);
 
-  const { data: liveCalls = [], refetch: refetchLiveCalls } = useLiveCalls(
-    mode === "live" && isPollingLive,
-    20
-  );
-
   // Stop live polling on unmount
   useEffect(() => {
     return () => setIsPollingLive(false);
@@ -93,20 +98,58 @@ export function CallConsole() {
     [leads, selectedLeadId]
   );
 
-  const isEligible = Boolean(
-    selectedLead &&
-      selectedLead.consent_status === "GRANTED" &&
-      selectedLead.suppressed === 0 &&
-      selectedLead.do_not_call === 0
-  );
+  // Sync simulator language default whenever selected lead changes
+  useEffect(() => {
+    if (selectedLead) {
+      const pref = selectedLead.preferred_language || "Telugu";
+      setSimLanguage(["Telugu", "English", "Hindi"].includes(pref) ? pref : "Telugu");
+    }
+  }, [selectedLead?.lead_id]);
 
-  const eligibilityReason = !selectedLead
-    ? "No lead selected"
-    : selectedLead.suppressed === 1 || selectedLead.do_not_call === 1
-    ? "Suppressed / Do-Not-Call active"
-    : selectedLead.consent_status !== "GRANTED"
-    ? `Consent is ${selectedLead.consent_status}`
-    : "Eligible for call";
+  // Independent Simulation Eligibility
+  const simEligibility = useMemo(() => {
+    if (!selectedLead) return { eligible: false, label: "Blocked — Consent" };
+    if (selectedLead.suppressed === 1 || selectedLead.do_not_call === 1) {
+      return { eligible: false, label: "Blocked — DND" };
+    }
+    if (selectedLead.consent_status !== "GRANTED") {
+      return { eligible: false, label: "Blocked — Consent" };
+    }
+    if (selectedLead.is_synthetic !== 1) {
+      return { eligible: false, label: "Blocked — Synthetic Record" };
+    }
+    return { eligible: true, label: "Eligible for Simulation" };
+  }, [selectedLead]);
+
+  // Independent Live-Calling Eligibility
+  const liveEligibility = useMemo(() => {
+    if (!health?.live_dial_allowed) {
+      return { eligible: false, label: "Blocked — Live Dial Disabled" };
+    }
+    if (!selectedLead) return { eligible: false, label: "Blocked — Consent" };
+    if (selectedLead.is_synthetic === 1) {
+      return { eligible: false, label: "Blocked — Synthetic Record" };
+    }
+    if (selectedLead.suppressed === 1 || selectedLead.do_not_call === 1) {
+      return { eligible: false, label: "Blocked — DND" };
+    }
+    const hasConsentEvidence =
+      Boolean((selectedLead.consent_source || "").trim()) &&
+      Boolean((selectedLead.consent_timestamp || "").trim()) &&
+      Boolean((selectedLead.consent_purpose || "").trim());
+    if (selectedLead.consent_status !== "GRANTED" || !hasConsentEvidence) {
+      return { eligible: false, label: "Blocked — Consent" };
+    }
+    if (selectedLead.live_dial_allowed !== 1) {
+      return { eligible: false, label: "Blocked — Live Dial Disabled" };
+    }
+    return { eligible: true, label: "Eligible for Live Calling" };
+  }, [health?.live_dial_allowed, selectedLead]);
+
+  const { data: liveCalls = [], refetch: refetchLiveCalls } = useLiveCalls(
+    mode === "live" && isPollingLive,
+    20
+  );
 
   // Select active live call record
   const currentLiveCall = useMemo(() => {
@@ -118,29 +161,30 @@ export function CallConsole() {
     return liveCalls[0];
   }, [liveCalls, activeLiveSid]);
 
-  // Stop polling once live call enters terminal status
+  // Stop polling cleanly once selected call reaches any terminal status
   useEffect(() => {
-    if (
-      isPollingLive &&
-      currentLiveCall &&
-      ["DO_NOT_CALL", "HUMAN_HANDOFF", "FAILED", "NO_ANSWER"].includes(currentLiveCall.status)
-    ) {
+    const status = (currentLiveCall?.status || "").toUpperCase();
+    if (isPollingLive && status && TERMINAL_CALL_STATUSES.has(status)) {
       setIsPollingLive(false);
     }
-  }, [isPollingLive, currentLiveCall]);
+  }, [isPollingLive, currentLiveCall?.status, currentLiveCall?.attempt_id]);
 
   async function handleStartSim() {
-    if (!selectedLead || !isEligible) return;
+    if (!selectedLead || !simEligibility.eligible) return;
     setIsStartingSim(true);
     try {
-      const res = await callsService.startSimulation(selectedLead.lead_id);
+      const res = await callsService.startSimulation(selectedLead.lead_id, simLanguage);
       setMode("sim");
       setIsPollingLive(false);
       setSimActive(true);
-      setSimLanguage(res.language || "Telugu");
-      setSimTurns(res.turns || [{ role: "assistant", text: res.assistant_greeting }]);
+      setSimLanguage(res.language || simLanguage);
+      const initialTurns: ConversationTurn[] =
+        res.turns && res.turns.length > 0
+          ? res.turns
+          : [{ role: "assistant", text: res.assistant_greeting, audio: res.assistant_audio_path }];
+      setSimTurns(initialTurns);
       setSimState(null);
-      toast.success(`Simulation connected for ${selectedLead.name}`);
+      toast.success(`Simulation connected (${res.language}) for ${selectedLead.name}`);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Failed to start simulation");
     } finally {
@@ -165,9 +209,16 @@ export function CallConsole() {
         language: simLanguage,
         turns: simTurns,
       });
-      setSimTurns(res.turns);
+      // Preserve opening greeting audio and attach audio to latest assistant reply
+      const mergedTurns = res.turns.map((t, idx) => {
+        const existingAudio = simTurns[idx]?.audio;
+        if (idx === res.turns.length - 1 && t.role === "assistant" && res.assistant_audio_path) {
+          return { ...t, audio: res.assistant_audio_path };
+        }
+        return existingAudio ? { ...t, audio: existingAudio } : t;
+      });
+      setSimTurns(mergedTurns);
       setSimState(res);
-      setSimLanguage(res.language || simLanguage);
       setUtteranceInput("");
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Turn processing failed");
@@ -177,7 +228,7 @@ export function CallConsole() {
   }
 
   async function handleDialLive(values: { to_number: string; host_url: string }) {
-    if (!selectedLead || !isEligible) return;
+    if (!selectedLead || !liveEligibility.eligible) return;
     setIsDialingLive(true);
     try {
       const res = await callsService.dialLive({
@@ -198,13 +249,7 @@ export function CallConsole() {
   }
 
   const displayedTurns: ConversationTurn[] =
-    mode === "sim"
-      ? simTurns.map((t, idx) =>
-          idx === simTurns.length - 1 && t.role === "assistant" && simState?.assistant_audio_path
-            ? { ...t, audio: simState.assistant_audio_path }
-            : t
-        )
-      : parseLiveTranscript(currentLiveCall?.transcript);
+    mode === "sim" ? simTurns : parseLiveTranscript(currentLiveCall?.transcript);
 
   const qualification: QualificationSnapshot =
     mode === "sim" && simState
@@ -305,23 +350,26 @@ export function CallConsole() {
                 Last Call: <span className="text-[#182230]">{formatIST(selectedLead.last_call_at)}</span>
               </div>
 
-              <div
-                className={`mt-2 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[12px] font-medium ${
-                  isEligible
-                    ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#16845B]"
-                    : "border-[#FECACA] bg-[#FEF2F2] text-[#C94A4A]"
-                }`}
-              >
-                {isEligible ? <ShieldCheck className="h-4 w-4 shrink-0" /> : <ShieldAlert className="h-4 w-4 shrink-0" />}
-                <span>{eligibilityReason}</span>
+              <div className="space-y-1.5 pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#64748B]">Simulation</span>
+                  <StatusBadge value={simEligibility.label} />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#64748B]">Live Call</span>
+                  <StatusBadge value={liveEligibility.label} />
+                </div>
               </div>
             </div>
           )}
         </div>
 
         <CallControls
-          eligible={isEligible}
-          liveDialAllowed={Boolean(health?.live_dial_allowed)}
+          simEligible={simEligibility.eligible}
+          liveEligible={liveEligibility.eligible}
+          liveStatusLabel={liveEligibility.label}
+          simLanguage={simLanguage}
+          onSimLanguageChange={setSimLanguage}
           simActive={simActive}
           isStartingSim={isStartingSim}
           isDialingLive={isDialingLive}
@@ -371,6 +419,9 @@ export function CallConsole() {
                 onChange={(e) => {
                   const chosen = liveCalls.find((c) => c.attempt_id === e.target.value);
                   setActiveLiveSid(chosen?.notes?.replace("TWILIO_LIVE:", "") || null);
+                  if (chosen && TERMINAL_CALL_STATUSES.has((chosen.status || "").toUpperCase())) {
+                    setIsPollingLive(false);
+                  }
                 }}
                 className="h-8 max-w-[260px] rounded-lg border border-[#E5EAF0] bg-white px-2 text-[12px] text-[#182230]"
               >

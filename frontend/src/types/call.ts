@@ -34,6 +34,7 @@ export interface CallStartResponse {
   lead_name?: string;
   language: string;
   assistant_greeting: string;
+  assistant_audio_path?: string | null;
   turns: ConversationTurn[];
 }
 

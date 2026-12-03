@@ -1,8 +1,9 @@
+import re
 from typing import Dict, Any, Optional
 from datetime import datetime
 from .db import connect
 from .property import get_project_facts, search_brochures, check_property_availability
-from .config import DB_PATH
+from . import config
 
 def tool_get_property_details(project_name: str) -> Dict[str, Any]:
     """Retrieve verified project facts, floor plans, and prices from SQLite."""
@@ -38,6 +39,61 @@ def tool_check_eligibility(lead_id: str, db_path: Optional[str] = None) -> Dict[
             "lead": d,
             "live_dial_allowed": False
         }
+
+
+def tool_check_live_dial_eligibility(
+    lead_id: str,
+    target_number: Optional[str] = None,
+    db_path: Optional[str] = None,
+    global_live_dial_allowed: Optional[bool] = None,
+    credentials_configured: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Strict 10-point server-side safety gate for live PSTN dialing."""
+    live_global = config.LIVE_DIAL_ALLOWED if global_live_dial_allowed is None else bool(global_live_dial_allowed)
+    if not live_global:
+        return {"eligible": False, "status_label": "Blocked — Live Dial Disabled", "reason": "Live dialing is disabled globally (LIVE_DIAL_ALLOWED=false)."}
+
+    creds_ok = (
+        bool(config.TWILIO_ACCOUNT_SID and config.TWILIO_AUTH_TOKEN and config.TWILIO_PHONE_NUMBER)
+        if credentials_configured is None else bool(credentials_configured)
+    )
+    if not creds_ok:
+        return {"eligible": False, "status_label": "Blocked — Telecom Credentials Missing", "reason": "Required Twilio credentials are not configured."}
+
+    with connect(db_path) as c:
+        row = c.execute('''
+        SELECT lead_id, name, phone_number, consent_status, consent_source,
+               consent_timestamp, consent_purpose, suppressed, is_synthetic,
+               live_dial_allowed, do_not_call
+        FROM leads WHERE lead_id=?
+        ''', (lead_id,)).fetchone()
+        if not row:
+            return {"eligible": False, "status_label": "Blocked — Unknown Lead", "reason": f"Lead '{lead_id}' not found."}
+        d = dict(row)
+
+    if d.get("is_synthetic") != 0:
+        return {"eligible": False, "status_label": "Blocked — Synthetic Record", "reason": "Synthetic records (is_synthetic=1) are strictly prohibited from live dialing.", "lead": d}
+
+    if d.get("suppressed") == 1 or d.get("do_not_call") == 1:
+        return {"eligible": False, "status_label": "Blocked — DND", "reason": "Lead is suppressed or marked Do-Not-Call (DND).", "lead": d}
+
+    if d.get("consent_status") != "GRANTED":
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": f"Explicit consent not granted (consent_status={d.get('consent_status')}).", "lead": d}
+
+    c_src = (d.get("consent_source") or "").strip()
+    c_ts = (d.get("consent_timestamp") or "").strip()
+    c_purp = (d.get("consent_purpose") or "").strip()
+    if not c_src or not c_ts or not c_purp or any(bad in c_purp.lower() for bad in ("revoked", "opt_out", "none", "withdrawn")):
+        return {"eligible": False, "status_label": "Blocked — Consent", "reason": "Consent evidence fields (source, timestamp, purpose) are missing or invalid for calling.", "lead": d}
+
+    if d.get("live_dial_allowed") != 1:
+        return {"eligible": False, "status_label": "Blocked — Live Dial Disabled", "reason": "Lead-level live_dial_allowed flag is not enabled (live_dial_allowed != 1).", "lead": d}
+
+    phone = (target_number or d.get("phone_number") or "").strip()
+    if not phone or phone.upper().startswith("TEST-NUM") or not re.match(r"^\+?[1-9]\d{7,14}$", phone):
+        return {"eligible": False, "status_label": "Blocked — Invalid Phone", "reason": "Valid E.164 target phone number is required for live dialing.", "lead": d}
+
+    return {"eligible": True, "status_label": "Eligible for Live Calling", "reason": "All live-dial safety gates passed.", "lead": d, "target_number": phone}
 
 def tool_save_customer_requirements(lead_id: str, fields: Dict[str, Any]) -> Dict[str, Any]:
     """Save customer preferences and requirements into CRM."""
