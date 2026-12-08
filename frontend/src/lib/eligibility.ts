@@ -5,7 +5,7 @@ export const STRICT_E164_RE = /^\+[1-9]\d{7,14}$/;
 // Unambiguous full ISO-8601 timestamp with explicit timezone designator (Z or +/-HH:MM / +/-HHMM).
 // Rejects date-only strings and naive timestamps without an explicit timezone offset.
 export const ISO_TZ_TIMESTAMP_RE =
-  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|([+-])(\d{2}):?(\d{2}))$/;
 
 export const APPROVED_CONSENT_PURPOSES = new Set([
   "property_sales_call",
@@ -30,9 +30,41 @@ export function isStrictE164(phone: string): boolean {
 
 export function parseConsentTimestamp(rawTs?: string | null): Date | null {
   const s = (rawTs || "").trim();
-  if (!s || !ISO_TZ_TIMESTAMP_RE.test(s)) return null;
-  const normalized = s.replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
-  const dt = new Date(normalized);
+  if (!s) return null;
+  const m = ISO_TZ_TIMESTAMP_RE.exec(s);
+  if (!m) return null;
+
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  const frac = m[7] || "";
+  const tzToken = m[8];
+
+  if (month < 1 || month > 12) return null;
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (day < 1 || day > daysInMonth[month - 1]) return null;
+
+  if (hour < 0 || hour > 23) return null;
+  if (minute < 0 || minute > 59) return null;
+  if (second < 0 || second > 59) return null;
+
+  let offsetMinutes = 0;
+  if (tzToken !== "Z") {
+    const sign = m[9] === "-" ? -1 : 1;
+    const tzHour = Number(m[10]);
+    const tzMin = Number(m[11]);
+    if (tzHour < 0 || tzHour > 23 || tzMin < 0 || tzMin > 59) return null;
+    offsetMinutes = sign * (tzHour * 60 + tzMin);
+  }
+
+  const ms = frac ? Number(frac.padEnd(3, "0").slice(0, 3)) : 0;
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, ms) - offsetMinutes * 60_000;
+  if (!Number.isFinite(utcMs)) return null;
+  const dt = new Date(utcMs);
   if (Number.isNaN(dt.getTime())) return null;
   return dt;
 }

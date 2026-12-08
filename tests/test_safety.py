@@ -312,6 +312,11 @@ def test_consent_timestamp_and_expiry_policy_consistency(tmp_path, monkeypatch):
     root_dir = Path(__file__).resolve().parents[1]
     elig_path = root_dir / "frontend" / "src" / "lib" / "eligibility.ts"
     esbuild_bin = root_dir / "frontend" / "node_modules" / ".bin" / "esbuild"
+    if not esbuild_bin.exists():
+        raise RuntimeError(
+            f"Missing frontend test prerequisite: {esbuild_bin}. "
+            "Run 'cd frontend && npm ci' before running pytest."
+        )
     compiled_js = tmp_path / "eligibility.mjs"
     subprocess.run(
         [str(esbuild_bin), str(elig_path), "--format=esm", f"--outfile={compiled_js}"],
@@ -423,3 +428,81 @@ def test_api_import_does_not_initialize_db_until_lifespan(tmp_path, monkeypatch)
         res = client.get("/health")
         assert res.status_code == 200
     assert isolated_db.exists()
+
+
+def test_strict_calendar_and_timezone_timestamp_parity(tmp_path):
+    """Shared test vectors confirming identical calendar, leap-year, time, and TZ parsing in Python and TypeScript."""
+    import json
+    import subprocess
+    from app.tools import _parse_consent_timestamp
+
+    vectors = [
+        # Must reject
+        ("2026-02-30T10:00:00Z", False),
+        ("2026-02-29T10:00:00Z", False),
+        ("2026-04-31T10:00:00Z", False),
+        ("2026-06-31T10:00:00Z", False),
+        ("2026-12-01T25:00:00Z", False),
+        ("2026-12-01T10:60:00Z", False),
+        ("2026-12-01T10:00:60Z", False),
+        ("2026-12-01T10:00:00", False),
+        ("2026-12-01T10:00:00+25:00", False),
+        ("2026-12-01T10:00:00+10:60", False),
+        ("2026-12-01", False),
+        ("not-a-timestamp", False),
+        ("", False),
+        # Must accept (valid ISO-8601 + explicit TZ + leap-year + fractional seconds)
+        ("2024-02-29T10:00:00Z", True),
+        ("2026-12-01T10:00:00Z", True),
+        ("2026-12-01T10:00:00+05:30", True),
+        ("2026-12-01T10:00:00-05:00", True),
+        ("2026-12-01T10:00:00+0530", True),
+        ("2026-12-01 10:00:00.123456Z", True),
+    ]
+
+    root_dir = Path(__file__).resolve().parents[1]
+    elig_path = root_dir / "frontend" / "src" / "lib" / "eligibility.ts"
+    esbuild_bin = root_dir / "frontend" / "node_modules" / ".bin" / "esbuild"
+    if not esbuild_bin.exists():
+        raise RuntimeError(
+            f"Missing frontend test prerequisite: {esbuild_bin}. "
+            "Run 'cd frontend && npm ci' before running pytest."
+        )
+
+    compiled_js = tmp_path / "eligibility_parity.mjs"
+    subprocess.run(
+        [str(esbuild_bin), str(elig_path), "--format=esm", f"--outfile={compiled_js}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    raw_inputs = [v[0] for v in vectors]
+    node_script = f"""
+import {{ parseConsentTimestamp }} from {json.dumps(compiled_js.as_uri())};
+const inputs = {json.dumps(raw_inputs)};
+const results = inputs.map((s) => {{
+  const dt = parseConsentTimestamp(s);
+  return dt ? dt.getTime() : null;
+}});
+console.log(JSON.stringify(results));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", node_script],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    fe_results = json.loads(proc.stdout.strip())
+
+    for (ts_str, expected_valid), fe_ms in zip(vectors, fe_results):
+        py_dt = _parse_consent_timestamp(ts_str)
+        py_valid = py_dt is not None
+        fe_valid = fe_ms is not None
+        assert py_valid is expected_valid, f"Python mismatch for {ts_str!r}: got {py_valid}"
+        assert fe_valid is expected_valid, f"Frontend mismatch for {ts_str!r}: got {fe_valid}"
+        assert py_valid == fe_valid, f"Parity mismatch for {ts_str!r}: py={py_valid}, fe={fe_valid}"
+        if expected_valid:
+            # Verify UTC epoch milliseconds agree (within 1ms for microsecond truncation)
+            py_ms = int(py_dt.timestamp() * 1000)
+            assert abs(py_ms - fe_ms) <= 1, f"Epoch ms mismatch for {ts_str!r}: py={py_ms}, fe={fe_ms}"
