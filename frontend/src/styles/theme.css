@@ -1,14 +1,48 @@
 :root {
-  --bg-canvas: #F7F8FA;
+  /* Surface & Canvas */
+  --bg-canvas: #FAF9F6;
   --bg-surface: #FFFFFF;
-  --bg-sidebar: #14243A;
-  --brand-primary: #183B56;
-  --brand-accent: #168C83;
-  --text-primary: #182230;
-  --text-secondary: #64748B;
-  --border-default: #E5EAF0;
-  --status-success: #16845B;
-  --status-warning: #D99224;
-  --status-danger: #C94A4A;
-  --status-info: #4779B8;
+  --bg-subtle: #F3F2EE;
+  --bg-sidebar: #111917;
+  --bg-sidebar-hover: rgba(255, 255, 255, 0.06);
+  --bg-sidebar-active: rgba(20, 122, 102, 0.18);
+
+  /* Typography */
+  --text-primary: #141619;
+  --text-secondary: #5B616E;
+  --text-muted: #8A909B;
+
+  /* Brand & Semantic Accents (Restrained Forest Green / Deep Teal) */
+  --accent-primary: #0F5C4D;
+  --accent-primary-hover: #0B473B;
+  --accent-soft: #ECF5F3;
+  --accent-border: #B8DDD5;
+
+  /* Borders */
+  --border-default: #E7E5E0;
+  --border-strong: #D6D3CB;
+
+  /* Status Colors */
+  --status-success-bg: #ECF7F2;
+  --status-success-text: #146C43;
+  --status-success-border: #BFE5D3;
+
+  --status-warning-bg: #FEF7EC;
+  --status-warning-text: #9A5B13;
+  --status-warning-border: #F5DEC0;
+
+  --status-danger-bg: #FDF2F2;
+  --status-danger-text: #B42318;
+  --status-danger-border: #F5C7C4;
+
+  --status-info-bg: #EFF6FF;
+  --status-info-text: #1D4ED8;
+  --status-info-border: #C7DDFC;
+
+  /* Radii & Shadows */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.05);
 }

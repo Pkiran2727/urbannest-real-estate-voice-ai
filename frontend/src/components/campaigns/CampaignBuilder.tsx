@@ -25,7 +25,7 @@ export function CampaignBuilder({ leads, isRunning, onRequestRun }: CampaignBuil
   } = useForm<CampaignFormValues>({
     resolver: zodResolver(campaignSchema),
     defaultValues: {
-      campaignName: "Hyderabad Qualification Run",
+      campaignName: "",
       count: 5,
     },
   });
@@ -50,8 +50,9 @@ export function CampaignBuilder({ leads, isRunning, onRequestRun }: CampaignBuil
         <label className="block text-[12px] font-medium text-[#64748B]">Campaign Name</label>
         <input
           type="text"
+          placeholder="e.g., Kokapet Synthetic Batch"
           {...register("campaignName")}
-          className="mt-1 h-9 w-full rounded-lg border border-[#E5EAF0] bg-[#F7F8FA] px-3 text-[13px] text-[#182230] focus:border-[#183B56] focus:bg-white focus:outline-none"
+          className="mt-1 h-9 w-full rounded-[8px] border border-[#E7E5E0] bg-white px-3 text-[13px] text-[#141619] focus:border-[#0F5C4D] focus:outline-none"
         />
         {errors.campaignName && (
           <p className="mt-1 text-[11px] text-[#C94A4A]">{errors.campaignName.message}</p>

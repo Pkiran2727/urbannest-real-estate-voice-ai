@@ -1,5 +1,6 @@
 import type { SystemStatusResponse } from "@/types/api";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { Panel, PanelHeader } from "@/components/ui/primitives";
 
 interface SystemHealthProps {
   status?: SystemStatusResponse;
@@ -14,22 +15,15 @@ export function SystemHealth({ status, isError }: SystemHealthProps) {
       badge: isError ? "Disconnected" : status?.backend.status || "Disconnected",
     },
     {
-      label: "SQLite Database",
+      label: "SQLite CRM Store",
       detail: status?.database.counts
         ? `${status.database.counts.leads ?? 0} leads · ${status.database.counts.call_outcomes ?? 0} calls`
-        : "Primary CRM Store",
+        : "Primary Store",
       badge: status?.database.status || "Disconnected",
     },
     {
-      label: "Ollama Connection",
-      detail: status?.ollama.base_url || "Local Inference",
-      badge: status?.ollama.status || "Disconnected",
-    },
-    {
-      label: "Configured LLM",
-      detail: status?.ollama.configured_model
-        ? `Ollama (${status.ollama.configured_model})${status.cloud_llm.groq_configured ? " + Groq" : ""}`
-        : "Local Ollama",
+      label: "Ollama LLM",
+      detail: status?.ollama.configured_model || "Local Inference",
       badge: status?.ollama.model_available
         ? "Connected"
         : status?.cloud_llm.groq_configured
@@ -37,13 +31,8 @@ export function SystemHealth({ status, isError }: SystemHealthProps) {
         : "Unavailable",
     },
     {
-      label: "STT Engine",
-      detail: status?.stt.engine || "Speech Recognition",
-      badge: status?.stt.status || "Unavailable",
-    },
-    {
       label: "Simulator TTS",
-      detail: status?.simulator_tts?.provider || "gTTS (Google Text-to-Speech)",
+      detail: status?.simulator_tts?.provider || "gTTS",
       badge: status?.simulator_tts?.status || status?.tts.status || "Unavailable",
     },
     {
@@ -54,39 +43,39 @@ export function SystemHealth({ status, isError }: SystemHealthProps) {
     {
       label: "Telephony Provider",
       detail: status?.telephony
-        ? `${status.telephony.provider} · ${status.telephony.credentials_configured ? "Credentials Configured" : "Credentials Missing"}`
+        ? `${status.telephony.provider} · ${status.telephony.credentials_configured ? "Creds Configured" : "Creds Missing"}`
         : "Twilio PSTN",
       badge: status?.telephony.status || "Simulation Mode",
     },
     {
-      label: "Property Knowledge Base",
+      label: "Knowledge Base",
       detail: status?.knowledge_base.points_count
         ? `${status.knowledge_base.points_count} brochure vectors`
-        : "Qdrant Local Store",
+        : "Qdrant Vector Store",
       badge: status?.knowledge_base.status || "Unavailable",
     },
   ];
 
   return (
-    <div className="rounded-xl border border-[#E5EAF0] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="mb-4">
-        <h2 className="text-[17px] font-semibold text-[#182230]">AI Engine & Infrastructure</h2>
-        <p className="text-[12px] text-[#64748B]">Live verified component health checks</p>
-      </div>
-      <div className="space-y-2.5">
+    <Panel className="h-full">
+      <PanelHeader
+        title="System Readiness"
+        subtitle="Verified local & telephony engine status"
+      />
+      <div className="divide-y divide-[#E7E5E0]">
         {items.map((item) => (
           <div
             key={item.label}
-            className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF0] bg-[#F7F8FA]/60 px-3 py-2"
+            className="flex items-center justify-between gap-3 px-5 py-2.5"
           >
             <div className="min-w-0">
-              <div className="text-[13px] font-medium text-[#182230]">{item.label}</div>
-              <div className="truncate text-[11px] text-[#64748B]">{item.detail}</div>
+              <div className="text-[12px] font-medium text-[#141619]">{item.label}</div>
+              <div className="truncate text-[11px] text-[#5B616E]">{item.detail}</div>
             </div>
             <StatusBadge value={item.badge} className="shrink-0" />
           </div>
         ))}
       </div>
-    </div>
+    </Panel>
   );
 }

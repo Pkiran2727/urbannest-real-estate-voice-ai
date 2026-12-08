@@ -16,6 +16,7 @@ export function ConversationTranscript({
 }: ConversationTranscriptProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wasNearBottomRef = useRef(true);
+  const prevLenRef = useRef(0);
 
   function handleScroll() {
     const el = containerRef.current;
@@ -25,9 +26,10 @@ export function ConversationTranscript({
 
   useEffect(() => {
     const el = containerRef.current;
-    if (el && wasNearBottomRef.current) {
+    if (el && prevLenRef.current > 0 && turns.length > prevLenRef.current && wasNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
+    prevLenRef.current = turns.length;
   }, [turns.length]);
 
   if (turns.length === 0) {

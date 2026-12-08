@@ -2,6 +2,8 @@
 
 A real-estate outbound voice AI and CRM operations platform combining a **React + TypeScript SaaS frontend** (primary UI), a **FastAPI backend**, **SQLite** ground-truth CRM & property inventory, **Qdrant** brochure retrieval, **LangGraph** 11-node orchestration, and an optional **Streamlit** fallback console.
 
+- **Visual Review Gallery (Before & After Screenshots):** [docs/ui-review/README.md](./docs/ui-review/README.md)
+
 ## Important safety boundary
 - By default, `LIVE_DIAL_ALLOWED` is `false`; live PSTN dialing is blocked by both server-side 10-point eligibility gating (`app/tools.py` `tool_check_live_dial_eligibility`) and frontend controls.
 - Synthetic records (`is_synthetic=1`, `TEST-NUM-*`) are strictly prohibited from live dialing.
@@ -82,13 +84,19 @@ depend on the LLM to enforce consent or dial permissions.
 - CRM exports: `exports/`
 - Reports: `reports/`
 
-## Tests
+## Tests & Verification
+1. Install frontend dependencies first (`cd frontend && npm ci`) — the eligibility/timestamp parity tests use `frontend/node_modules/.bin/esbuild` with Node.js 20+ to verify identical Python and TypeScript validation.
+2. Run the full test suite and frontend build:
 ```bash
-pytest -q
-python scripts/compile_check.py
+.venv/bin/python -m pytest -v
+cd frontend && npm ci && npm run build
 ```
-The compile check validates syntax only. Integration tests requiring model downloads, Qdrant,
-Ollama or microphone hardware must be run on the target machine.
+The test suite uses isolated `tmp_path` SQLite databases and mocked Twilio/TTS adapters; no real PSTN calls are placed and `data/urbannest.db` is never modified.
+
+## Environment Configuration & Current Limitations
+- `LIVE_DIAL_ALLOWED=false` by default in `.env` (Simulation Mode). Live PSTN bulk campaigns are not enabled.
+- `CONSENT_MAX_AGE_DAYS` (default `365`) is an internal UrbanNest application policy setting that requires business/compliance approval before production use.
+- Simulator audio uses `gTTS`; live telephony audio uses Sarvam Bulbul v3 when `SARVAM_API_KEY` is configured.
 
 ## Steps included
 1. Synthetic dataset (previous package)

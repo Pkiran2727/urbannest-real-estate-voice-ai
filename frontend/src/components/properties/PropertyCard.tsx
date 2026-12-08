@@ -13,51 +13,48 @@ export function PropertyCard({
     <button
       type="button"
       onClick={() => onSelect(project)}
-      className="group flex flex-col overflow-hidden rounded-xl border border-[#E5EAF0] bg-white text-left shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all hover:border-[#168C83] hover:shadow-md"
+      className="group flex flex-col justify-between rounded-[12px] border border-[#E7E5E0] bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:border-[#0F5C4D] hover:shadow-[0_2px_8px_rgba(15,23,42,0.06)]"
     >
-      {/* Tasteful neutral property visual placeholder */}
-      <div className="flex h-36 w-full items-center justify-between bg-[#14243A] px-5 text-white">
-        <div>
-          <span className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-medium text-teal-200">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#ECF5F3] px-2.5 py-0.5 text-[11px] font-medium text-[#0F5C4D]">
+            <Building2 className="h-3 w-3" />
             {project.property_type}
           </span>
-          <h3 className="mt-2 text-[18px] font-semibold tracking-tight group-hover:text-teal-200">
+          <StatusBadge value={project.status.replace(/_/g, " ")} />
+        </div>
+
+        <div>
+          <h3 className="text-[17px] font-semibold tracking-tight text-[#141619] group-hover:text-[#0F5C4D]">
             {project.project_name}
           </h3>
+          <div className="mt-1 flex items-center gap-1 text-[12px] text-[#5B616E]">
+            <MapPin className="h-3.5 w-3.5 text-[#8A909B]" />
+            {project.location}, {project.city}
+          </div>
         </div>
-        <Building2 className="h-10 w-10 text-white/25" />
+
+        <div className="rounded-[8px] bg-[#FAF9F6] px-3 py-2 text-[12px] text-[#141619] border border-[#E7E5E0]">
+          Configurations: <span className="font-medium">{project.configurations}</span>
+        </div>
+
+        <p className="line-clamp-2 text-[12px] leading-relaxed text-[#5B616E]">
+          {project.description}
+        </p>
       </div>
 
-      <div className="flex flex-1 flex-col justify-between p-5">
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#64748B]">
-              <MapPin className="h-3.5 w-3.5 text-[#168C83]" />
-              {project.location}, {project.city}
-            </span>
-            <StatusBadge value={project.status.replace(/_/g, " ")} />
+      <div className="mt-5 flex items-center justify-between border-t border-[#E7E5E0] pt-3.5">
+        <div>
+          <div className="text-[11px] text-[#8A909B]">Starting Price</div>
+          <div className="text-[16px] font-semibold text-[#141619] tabular-nums">
+            ₹{project.base_price_lakh} Lakhs
           </div>
-
-          <div className="text-[13px] text-[#182230]">
-            Configurations: <span className="font-medium">{project.configurations}</span>
-          </div>
-
-          <p className="line-clamp-2 text-[12px] text-[#64748B]">{project.description}</p>
         </div>
-
-        <div className="mt-4 flex items-center justify-between border-t border-[#E5EAF0] pt-3">
-          <div>
-            <div className="text-[11px] text-[#64748B]">Base Price</div>
-            <div className="text-[16px] font-semibold text-[#183B56]">
-              ₹{project.base_price_lakh} Lakhs
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-[11px] text-[#64748B]">Possession</div>
-            <div className="inline-flex items-center gap-1 text-[12px] font-medium text-[#182230]">
-              <Calendar className="h-3.5 w-3.5 text-[#64748B]" />
-              {project.possession}
-            </div>
+        <div className="text-right">
+          <div className="text-[11px] text-[#8A909B]">Possession</div>
+          <div className="inline-flex items-center gap-1 text-[12px] font-medium text-[#141619] tabular-nums">
+            <Calendar className="h-3.5 w-3.5 text-[#8A909B]" />
+            {project.possession}
           </div>
         </div>
       </div>

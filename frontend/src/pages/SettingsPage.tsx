@@ -34,7 +34,7 @@ export function SettingsPage() {
         <EngineStatus status={data} />
       ) : null}
 
-      <ConfigurationPanel />
+      <ConfigurationPanel status={data} />
     </div>
   );
 }

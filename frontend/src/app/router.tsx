@@ -8,9 +8,14 @@ import { CampaignsPage } from "@/pages/CampaignsPage";
 import { PropertiesPage } from "@/pages/PropertiesPage";
 import { TestingPage } from "@/pages/TestingPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { VentureShowcasePage } from "@/pages/VentureShowcasePage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 
 export const router = createBrowserRouter([
+  {
+    path: "/venture",
+    element: <VentureShowcasePage />,
+  },
   {
     path: "/",
     element: <AppLayout />,

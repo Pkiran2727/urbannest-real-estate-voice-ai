@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { RefreshCw, Users, Flame, Sparkles, PhoneForwarded, PhoneOff } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { MetricCard } from "@/components/dashboard/MetricCard";
 import { LeadFilters, type LeadFilterState } from "@/components/crm/LeadFilters";
-import { LeadsTable } from "@/components/crm/LeadsTable";
+import { LeadsTable, type LeadSortField, type SortDir } from "@/components/crm/LeadsTable";
 import { LoadingState } from "@/components/common/LoadingState";
 import { ErrorState } from "@/components/common/ErrorState";
+import { Button, Panel } from "@/components/ui/primitives";
 import { useLeads } from "@/hooks/useLeads";
 
 export function LeadsPage() {
@@ -15,6 +15,8 @@ export function LeadsPage() {
 
   const { data: leads = [], isLoading, error, refetch, isFetching } = useLeads();
   const [page, setPage] = useState(1);
+  const [sortField, setSortField] = useState<LeadSortField>("activity");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [filters, setFilters] = useState<LeadFilterState>({
     search: initialQuery,
     interest: "ALL",
@@ -45,9 +47,9 @@ export function LeadsPage() {
     [leads]
   );
 
-  const filtered = useMemo(() => {
+  const filteredAndSorted = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
-    return leads.filter((l) => {
+    const list = leads.filter((l) => {
       if (q && !l.name.toLowerCase().includes(q) && !l.lead_id.toLowerCase().includes(q)) return false;
       if (filters.interest !== "ALL" && (l.interest_status || "").toUpperCase() !== filters.interest) return false;
       if (filters.consent !== "ALL" && (l.consent_status || "").toUpperCase() !== filters.consent) return false;
@@ -56,65 +58,108 @@ export function LeadsPage() {
       if (filters.source !== "ALL" && l.lead_source !== filters.source) return false;
       return true;
     });
-  }, [leads, filters]);
 
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortField === "name") return a.name.localeCompare(b.name) * dir;
+      if (sortField === "consent") return (a.consent_status || "").localeCompare(b.consent_status || "") * dir;
+      if (sortField === "interest") return (a.interest_status || "").localeCompare(b.interest_status || "") * dir;
+      const ta = a.last_call_at || a.updated_at || "";
+      const tb = b.last_call_at || b.updated_at || "";
+      return ta.localeCompare(tb) * dir;
+    });
+  }, [leads, filters, sortField, sortDir]);
+
+  function handleSort(field: LeadSortField) {
+    if (sortField === field) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDir(field === "activity" ? "desc" : "asc");
+    }
+    setPage(1);
+  }
+
+  const eligibleCount = leads.filter((l) => l.consent_status === "GRANTED" && l.suppressed === 0).length;
   const hotCount = leads.filter((l) => l.interest_status === "HOT").length;
-  const warmCount = leads.filter((l) => l.interest_status === "WARM").length;
-  const callbackCount = leads.filter((l) => l.interest_status === "CALLBACK" || l.lead_status === "CALLBACK").length;
   const suppressedCount = leads.filter((l) => l.suppressed === 1 || l.do_not_call === 1).length;
+  const syntheticCount = leads.filter((l) => l.is_synthetic === 1).length;
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader
-        title="Leads & Customer Relationship Management"
-        subtitle="Manage enquiries, review conversations and track property purchase intent."
+        title="Leads & CRM"
+        subtitle="Manage enquiries, consent eligibility, DND suppression, and purchase intent."
         actions={
-          <button
+          <Button
             type="button"
+            variant="secondary"
             onClick={() => refetch()}
             disabled={isFetching}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#183B56] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#14243A] disabled:opacity-60"
           >
-            <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
-            Refresh Leads
-          </button>
+            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
         }
       />
 
       {error && (
-        <div className="mb-6">
-          <ErrorState message={(error as Error).message} onRetry={() => refetch()} />
-        </div>
+        <ErrorState
+          title="Could not load CRM leads"
+          message={(error as Error).message}
+          onRetry={() => refetch()}
+        />
       )}
 
-      {/* KPI Summary */}
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <MetricCard title="Total Leads" value={leads.length} description="CRM records" icon={Users} accent="navy" />
-        <MetricCard title="Hot Prospects" value={hotCount} description="Site visit / high intent" icon={Flame} accent="success" />
-        <MetricCard title="Warm Prospects" value={warmCount} description="Qualified interest" icon={Sparkles} accent="warning" />
-        <MetricCard title="Callbacks" value={callbackCount} description="Pending follow-ups" icon={PhoneForwarded} accent="info" />
-        <MetricCard title="Suppressed Leads" value={suppressedCount} description="DND / opted out" icon={PhoneOff} accent="danger" />
-      </div>
+      {/* Compact CRM Summary Strip */}
+      <Panel>
+        <div className="grid grid-cols-2 divide-y divide-[#E7E5E0] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[#5B616E]">Total Leads</div>
+            <div className="mt-0.5 text-[18px] font-semibold text-[#141619] tabular-nums">{leads.length}</div>
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[#5B616E]">Consent-Eligible</div>
+            <div className="mt-0.5 text-[18px] font-semibold text-[#0F5C4D] tabular-nums">{eligibleCount}</div>
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[#5B616E]">High Intent (Hot)</div>
+            <div className="mt-0.5 text-[18px] font-semibold text-[#146C43] tabular-nums">{hotCount}</div>
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[11px] text-[#5B616E]">Suppressed / DND</div>
+            <div className="mt-0.5 text-[18px] font-semibold text-[#B42318] tabular-nums">{suppressedCount}</div>
+          </div>
+          <div className="px-4 py-3 col-span-2 sm:col-span-1">
+            <div className="text-[11px] text-[#5B616E]">Synthetic Preview</div>
+            <div className="mt-0.5 text-[18px] font-semibold text-[#9A5B13] tabular-nums">{syntheticCount}</div>
+          </div>
+        </div>
+      </Panel>
 
-      {/* Filters */}
-      <div className="mb-6">
-        <LeadFilters
-          filters={filters}
-          onChange={(next) => {
-            setFilters(next);
-            setPage(1);
-          }}
-          locations={locations}
-          languages={languages}
-          sources={sources}
-        />
-      </div>
+      <LeadFilters
+        filters={filters}
+        onChange={(next) => {
+          setFilters(next);
+          setPage(1);
+        }}
+        locations={locations}
+        languages={languages}
+        sources={sources}
+      />
 
-      {/* Table */}
       {isLoading ? (
-        <LoadingState label="Loading CRM leads..." />
+        <LoadingState label="Loading CRM directory..." />
       ) : (
-        <LeadsTable leads={filtered} page={page} pageSize={15} onPageChange={setPage} />
+        <LeadsTable
+          leads={filteredAndSorted}
+          page={page}
+          pageSize={15}
+          onPageChange={setPage}
+          sortField={sortField}
+          sortDir={sortDir}
+          onSort={handleSort}
+        />
       )}
     </div>
   );

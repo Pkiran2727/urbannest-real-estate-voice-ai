@@ -34,12 +34,37 @@ export function TestingPage() {
     }
   }
 
+  const passedCount = Object.values(results).filter((r) => r.status !== "FAILED").length;
+  const notRunCount = Math.max(0, scenarios.length - Object.keys(results).length);
+  const failedCount = Object.values(results).filter((r) => r.status === "FAILED").length;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title="Testing & Compliance Audit"
-        subtitle="Execute the 25 synthetic call compliance scenarios and inspect ingestion, quarantine, and outcome logs."
+        subtitle="Execute local synthetic compliance scenarios and inspect ingestion, quarantine, and call outcome logs."
       />
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-[10px] border border-[#E7E5E0] bg-white px-4 py-3">
+          <div className="text-[11px] text-[#5B616E]">Passing (Session)</div>
+          <div className="mt-0.5 text-[20px] font-semibold text-[#146C43] tabular-nums">{passedCount}</div>
+        </div>
+        <div className="rounded-[10px] border border-[#E7E5E0] bg-white px-4 py-3">
+          <div className="text-[11px] text-[#5B616E]">Not Run / Pending</div>
+          <div className="mt-0.5 text-[20px] font-semibold text-[#9A5B13] tabular-nums">{notRunCount}</div>
+        </div>
+        <div className="rounded-[10px] border border-[#E7E5E0] bg-white px-4 py-3">
+          <div className="text-[11px] text-[#5B616E]">Failed (Session)</div>
+          <div className="mt-0.5 text-[20px] font-semibold text-[#B42318] tabular-nums">{failedCount}</div>
+        </div>
+        <div className="rounded-[10px] border border-[#E7E5E0] bg-white px-4 py-3">
+          <div className="text-[11px] text-[#5B616E]">Quarantined Rows</div>
+          <div className="mt-0.5 text-[20px] font-semibold text-[#141619] tabular-nums">
+            {audit?.rejected_rows?.length ?? 0}
+          </div>
+        </div>
+      </div>
 
       {/* 25 Call Scenarios */}
       <section className="rounded-xl border border-[#E5EAF0] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
