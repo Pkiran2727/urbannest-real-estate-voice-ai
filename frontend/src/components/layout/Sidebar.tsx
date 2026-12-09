@@ -1,7 +1,6 @@
 import { NavLink } from "react-router-dom";
 import {
   Building2,
-  Compass,
   FlaskConical,
   LayoutDashboard,
   Megaphone,
@@ -151,31 +150,6 @@ export function Sidebar({
               </NavLink>
             );
           })}
-
-          <div className="pt-4">
-            {!isCompact && (
-              <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#7C8681]">
-                Presentation
-              </div>
-            )}
-            <NavLink
-              to="/venture"
-              onClick={onCloseMobile}
-              title={isCompact ? "Development Showcase" : undefined}
-              className={({ isActive }) =>
-                cn(
-                  "flex items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-[13px] font-medium transition-colors",
-                  isCompact && "justify-center px-0",
-                  isActive
-                    ? "bg-[#1A332D] text-white ring-1 ring-[#265449]"
-                    : "text-[#B6BEB9] hover:bg-white/[0.06] hover:text-white"
-                )
-              }
-            >
-              <Compass className="h-4 w-4 shrink-0 text-[#8C9691]" />
-              {!isCompact && <span className="truncate">Development Showcase</span>}
-            </NavLink>
-          </div>
         </nav>
 
         {/* System Status Footer */}

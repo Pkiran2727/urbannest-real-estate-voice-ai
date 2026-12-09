@@ -25,6 +25,8 @@ export function LeadPipelineChart({ leads }: { leads: Lead[] }) {
     { name: "Do Not Call", value: leads.filter((l) => l.suppressed === 1 || l.do_not_call === 1 || l.interest_status === "DO_NOT_CALL").length },
   ];
 
+  const maxVal = Math.max(1, ...counts.map((c) => c.value));
+
   return (
     <Panel className="h-full">
       <PanelHeader
@@ -32,7 +34,8 @@ export function LeadPipelineChart({ leads }: { leads: Lead[] }) {
         subtitle="Live breakdown across qualification and DND suppression stages"
       />
       <div className="p-5">
-        <div className="h-[250px] w-full">
+        {/* Desktop & Tablet Chart */}
+        <div className="hidden md:block h-[250px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={counts} margin={{ top: 8, right: 8, left: -16, bottom: 16 }}>
               <XAxis
@@ -67,6 +70,28 @@ export function LeadPipelineChart({ leads }: { leads: Lead[] }) {
               </Bar>
             </BarChart>
           </ResponsiveContainer>
+        </div>
+
+        {/* Mobile Compact Horizontal Breakdown (no label collision) */}
+        <div className="space-y-2.5 md:hidden">
+          {counts.map((entry) => {
+            const pct = Math.round((entry.value / maxVal) * 100);
+            const color = BUCKET_COLORS[entry.name] || "#0F5C4D";
+            return (
+              <div key={entry.name} className="space-y-1">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium text-[#141619]">{entry.name}</span>
+                  <span className="font-semibold text-[#141619] tabular-nums">{entry.value}</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#F3F2EE]">
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${entry.value > 0 ? Math.max(4, pct) : 0}%`, backgroundColor: color }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </Panel>

@@ -38,7 +38,7 @@ All screenshots were captured directly from the running React + FastAPI applicat
 
 ### Overview (`/`)
 - **Viewport:** `1440×900` (After Redesign)
-- **Demonstrates:** Live CRM metric strip (`119` leads, `90` eligible, `29` DND/suppressed), pipeline distribution chart, system readiness, 6-project portfolio summary, and recent call outcomes.
+- **Demonstrates:** Accurate KPI semantics (`Total Leads: 119`, `Consent Granted: 90` excluding `do_not_call=1`, `Live PSTN Dialing: Disabled`, `Synthetic Preview: 119`), pipeline distribution chart, system readiness, 6-project portfolio summary, and recent call outcomes with redacted provider CallSids.
 
 ![Overview Desktop](./after/desktop/overview.png)
 
@@ -88,7 +88,7 @@ All screenshots were captured directly from the running React + FastAPI applicat
 
 ## Mobile Responsive Gallery (`390×844`)
 
-All pages were verified at `390×844` (Mobile) and `768×1024` (Tablet) with zero horizontal page overflow (`scrollWidth <= innerWidth`).
+All pages were verified at `390×844` (Mobile) and `768×1024` (Tablet) with zero horizontal page overflow (`scrollWidth <= innerWidth`), compact horizontal pipeline bars on mobile Overview (preventing X-axis label collisions), and stacked call outcome cards (preventing badge/text clipping).
 
 | Overview (`390×844`) | Leads (`390×844`) | Call Studio (`390×844`) |
 | --- | --- | --- |

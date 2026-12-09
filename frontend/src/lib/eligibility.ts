@@ -28,6 +28,12 @@ export function isStrictE164(phone: string): boolean {
   return Boolean(phone) && !phone.toUpperCase().startsWith("TEST-NUM") && STRICT_E164_RE.test(phone);
 }
 
+/**
+ * Parse a full ISO-8601 timestamp with an explicit timezone into a UTC Date.
+ * Supports years 0001–9999 without JS Date.UTC()'s 0–99 -> 1900–1999 remapping.
+ * Note: JavaScript Date has millisecond precision; sub-millisecond digits (4–6)
+ * are truncated to milliseconds (up to <1ms difference vs Python microsecond datetime).
+ */
 export function parseConsentTimestamp(rawTs?: string | null): Date | null {
   const s = (rawTs || "").trim();
   if (!s) return null;
@@ -43,6 +49,8 @@ export function parseConsentTimestamp(rawTs?: string | null): Date | null {
   const frac = m[7] || "";
   const tzToken = m[8];
 
+  // Match Python datetime MINYEAR=1, MAXYEAR=9999 (reject year 0000)
+  if (year < 1 || year > 9999) return null;
   if (month < 1 || month > 12) return null;
   const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
   const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -62,7 +70,12 @@ export function parseConsentTimestamp(rawTs?: string | null): Date | null {
   }
 
   const ms = frac ? Number(frac.padEnd(3, "0").slice(0, 3)) : 0;
-  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, ms) - offsetMinutes * 60_000;
+
+  // Use setUTCFullYear/setUTCHours to avoid Date.UTC remapping years 0–99 to 1900–1999
+  const base = new Date(0);
+  base.setUTCFullYear(year, month - 1, day);
+  base.setUTCHours(hour, minute, second, ms);
+  const utcMs = base.getTime() - offsetMinutes * 60_000;
   if (!Number.isFinite(utcMs)) return null;
   const dt = new Date(utcMs);
   if (Number.isNaN(dt.getTime())) return null;
@@ -146,4 +159,67 @@ export function evaluateLiveEligibility({
     }
   }
   return { eligible: true, label: "Eligible for Live Calling" };
+}
+
+export interface LeadKpiSummary {
+  totalLeads: number;
+  consentGrantedCount: number;
+  suppressedOrDndCount: number;
+  hotCount: number;
+  warmAndCallbackCount: number;
+  syntheticPreviewCount: number;
+  liveEligibleCount: number;
+}
+
+export function computeLeadKpiSummary(
+  leads: Lead[],
+  options: {
+    liveDialAllowed?: boolean;
+    credentialsConfigured?: boolean;
+    consentMaxAgeDays?: number;
+    nowMs?: number;
+  } = {}
+): LeadKpiSummary {
+  let consentGrantedCount = 0;
+  let suppressedOrDndCount = 0;
+  let hotCount = 0;
+  let warmAndCallbackCount = 0;
+  let syntheticPreviewCount = 0;
+  let liveEligibleCount = 0;
+
+  for (const l of leads) {
+    const isDnd = l.suppressed === 1 || l.do_not_call === 1;
+    if (isDnd) suppressedOrDndCount++;
+    if (l.consent_status === "GRANTED" && !isDnd) consentGrantedCount++;
+    if (l.interest_status === "HOT") hotCount++;
+    if (
+      l.interest_status === "WARM" ||
+      l.interest_status === "CALLBACK" ||
+      l.lead_status === "CALLBACK"
+    ) {
+      warmAndCallbackCount++;
+    }
+    if (l.is_synthetic === 1) syntheticPreviewCount++;
+    if (
+      evaluateLiveEligibility({
+        liveDialAllowed: options.liveDialAllowed,
+        credentialsConfigured: options.credentialsConfigured,
+        consentMaxAgeDays: options.consentMaxAgeDays,
+        lead: l,
+        nowMs: options.nowMs,
+      }).eligible
+    ) {
+      liveEligibleCount++;
+    }
+  }
+
+  return {
+    totalLeads: leads.length,
+    consentGrantedCount,
+    suppressedOrDndCount,
+    hotCount,
+    warmAndCallbackCount,
+    syntheticPreviewCount,
+    liveEligibleCount,
+  };
 }

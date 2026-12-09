@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Compass, PhoneCall } from "lucide-react";
+import { ArrowUpRight, PhoneCall } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { LoadingState } from "@/components/common/LoadingState";
@@ -14,6 +14,7 @@ import { useOutcomes } from "@/hooks/useLiveCalls";
 import { useAuditLogs } from "@/hooks/useScenarios";
 import { useProjects } from "@/hooks/useProjects";
 import { useSystemHealth, useSystemStatus } from "@/hooks/useSystemHealth";
+import { computeLeadKpiSummary } from "@/lib/eligibility";
 
 export function OverviewPage() {
   const { data: leads = [], isLoading: leadsLoading, error: leadsErr, refetch: refetchLeads } = useLeads();
@@ -23,52 +24,42 @@ export function OverviewPage() {
   const { data: health } = useSystemHealth();
   const { data: sysStatus, isError: sysErr } = useSystemStatus();
 
-  const totalLeads = leads.length;
-  const eligibleLeads = leads.filter((l) => l.consent_status === "GRANTED" && l.suppressed === 0).length;
-  const blockedLeads = totalLeads - eligibleLeads;
-  const hotLeads = leads.filter((l) => l.interest_status === "HOT").length;
-  const warmAndCallback = leads.filter(
-    (l) =>
-      l.interest_status === "WARM" ||
-      l.interest_status === "CALLBACK" ||
-      l.lead_status === "CALLBACK"
-  ).length;
-  const suppressedLeads = leads.filter((l) => l.suppressed === 1 || l.do_not_call === 1).length;
+  const kpi = computeLeadKpiSummary(leads, {
+    liveDialAllowed: health?.live_dial_allowed,
+    credentialsConfigured: sysStatus?.telephony?.credentials_configured,
+    consentMaxAgeDays: sysStatus?.consent_policy?.max_age_days,
+  });
 
-  const modeBadge = health?.live_dial_allowed ? "Live Mode" : "Simulation Mode";
+  const liveEnabled = Boolean(health?.live_dial_allowed);
+  const modeBadge = liveEnabled ? "Live Mode" : "Simulation Mode";
 
   const metrics = [
-    { label: "Total Leads", value: totalLeads, note: "CRM records" },
-    { label: "Eligible for Calling", value: eligibleLeads, note: "Verified consent" },
-    { label: "Blocked / Ineligible", value: blockedLeads, note: "Consent or DND" },
-    { label: "High Intent (Hot)", value: hotLeads, note: "Site visit / ready" },
-    { label: "Warm & Callbacks", value: warmAndCallback, note: "Active follow-ups" },
-    { label: "Suppressed / DND", value: suppressedLeads, note: "Opted-out" },
+    { label: "Total Leads", value: String(kpi.totalLeads), note: "CRM records" },
+    { label: "Consent Granted", value: String(kpi.consentGrantedCount), note: "GRANTED & not DND" },
+    {
+      label: "Live PSTN Dialing",
+      value: liveEnabled ? String(kpi.liveEligibleCount) : "Disabled",
+      note: liveEnabled ? "Live-eligible leads" : "LIVE_DIAL_ALLOWED=false",
+    },
+    { label: "Synthetic Preview", value: String(kpi.syntheticPreviewCount), note: "Simulation-only records" },
+    { label: "High Intent (Hot)", value: String(kpi.hotCount), note: "Site visit / ready" },
+    { label: "Suppressed / DND", value: String(kpi.suppressedOrDndCount), note: "Opted-out / blocked" },
   ];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Sales & Voice Operations"
-        subtitle="Real-time CRM pipeline, consent eligibility, call outcomes, and property inventory."
+        subtitle="Real-time CRM pipeline, consent status, call outcomes, and property inventory."
         badge={<StatusBadge value={health ? modeBadge : "Disconnected"} />}
         actions={
-          <>
-            <Link
-              to="/venture"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[#E7E5E0] bg-white px-3 text-[12px] font-medium text-[#141619] hover:bg-[#F3F2EE]"
-            >
-              <Compass className="h-3.5 w-3.5 text-[#0F5C4D]" />
-              Development Showcase
-            </Link>
-            <Link
-              to="/call-studio"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-[#0F5C4D] px-3.5 text-[12px] font-medium text-white hover:bg-[#0B473B]"
-            >
-              <PhoneCall className="h-3.5 w-3.5" />
-              Open Call Studio
-            </Link>
-          </>
+          <Link
+            to="/call-studio"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-[#0F5C4D] px-3.5 text-[12px] font-medium text-white hover:bg-[#0B473B]"
+          >
+            <PhoneCall className="h-3.5 w-3.5" />
+            Open Call Studio
+          </Link>
         }
       />
 
@@ -90,7 +81,7 @@ export function OverviewPage() {
               {metrics.map((m) => (
                 <div key={m.label} className="px-4 py-4">
                   <div className="text-[11px] font-medium text-[#5B616E]">{m.label}</div>
-                  <div className="mt-1.5 text-[24px] font-semibold tracking-tight text-[#141619] tabular-nums">
+                  <div className="mt-1.5 text-[22px] font-semibold tracking-tight text-[#141619] tabular-nums">
                     {m.value}
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#8A909B]">{m.note}</div>

@@ -438,6 +438,7 @@ def test_strict_calendar_and_timezone_timestamp_parity(tmp_path):
 
     vectors = [
         # Must reject
+        ("0000-01-01T00:00:00Z", False),
         ("2026-02-30T10:00:00Z", False),
         ("2026-02-29T10:00:00Z", False),
         ("2026-04-31T10:00:00Z", False),
@@ -449,15 +450,20 @@ def test_strict_calendar_and_timezone_timestamp_parity(tmp_path):
         ("2026-12-01T10:00:00+25:00", False),
         ("2026-12-01T10:00:00+10:60", False),
         ("2026-12-01", False),
+        ("2026-12-01T10:00:00.1234567Z", False),
         ("not-a-timestamp", False),
         ("", False),
-        # Must accept (valid ISO-8601 + explicit TZ + leap-year + fractional seconds)
+        # Must accept (valid ISO-8601 + explicit TZ + years 0001..9999 + leap-year + fractional seconds)
+        ("0001-01-01T00:00:00Z", True),
+        ("0099-12-31T23:59:59Z", True),
         ("2024-02-29T10:00:00Z", True),
         ("2026-12-01T10:00:00Z", True),
         ("2026-12-01T10:00:00+05:30", True),
         ("2026-12-01T10:00:00-05:00", True),
         ("2026-12-01T10:00:00+0530", True),
+        ("2026-12-01 10:00:00.1Z", True),
         ("2026-12-01 10:00:00.123456Z", True),
+        ("2026-12-01T10:00:00.999999Z", True),
     ]
 
     root_dir = Path(__file__).resolve().parents[1]
@@ -506,3 +512,66 @@ console.log(JSON.stringify(results));
             # Verify UTC epoch milliseconds agree (within 1ms for microsecond truncation)
             py_ms = int(py_dt.timestamp() * 1000)
             assert abs(py_ms - fe_ms) <= 1, f"Epoch ms mismatch for {ts_str!r}: py={py_ms}, fe={fe_ms}"
+
+
+def test_frontend_kpi_semantics_and_expiry_boundary(tmp_path):
+    """Verify frontend KPI aggregation excludes do_not_call=1 from consentGrantedCount, separates synthetic/live counts, and enforces exact expiry boundary."""
+    import json
+    import subprocess
+    from datetime import datetime, timedelta, timezone
+
+    now_dt = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    now_ms = int(now_dt.timestamp() * 1000)
+    exact_365d_ts = (now_dt - timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    expired_365d_1s_ts = (now_dt - timedelta(days=365, seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    root_dir = Path(__file__).resolve().parents[1]
+    elig_path = root_dir / "frontend" / "src" / "lib" / "eligibility.ts"
+    esbuild_bin = root_dir / "frontend" / "node_modules" / ".bin" / "esbuild"
+    if not esbuild_bin.exists():
+        raise RuntimeError(f"Missing frontend test prerequisite: {esbuild_bin}. Run 'cd frontend && npm ci'.")
+
+    compiled_js = tmp_path / "eligibility_kpi.mjs"
+    subprocess.run(
+        [str(esbuild_bin), str(elig_path), "--format=esm", f"--outfile={compiled_js}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    node_script = f"""
+import {{ computeLeadKpiSummary, isConsentTimestampValid }} from {json.dumps(compiled_js.as_uri())};
+
+const leads = [
+  // 1. GRANTED + synthetic + not DND -> counted in consentGrantedCount & syntheticPreviewCount, NOT liveEligibleCount
+  {{ lead_id: "L1", name: "Syn Granted", phone_number: "TEST-NUM-001", consent_status: "GRANTED", consent_source: "Web", consent_timestamp: {json.dumps(exact_365d_ts)}, consent_purpose: "Property Sales Call", is_synthetic: 1, live_dial_allowed: 1, suppressed: 0, do_not_call: 0, interest_status: "HOT" }},
+  // 2. GRANTED + suppressed=0 + do_not_call=1 -> MUST NOT be counted in consentGrantedCount, MUST be in suppressedOrDndCount
+  {{ lead_id: "L2", name: "DND Edge", phone_number: "+919876543210", consent_status: "GRANTED", consent_source: "Web", consent_timestamp: {json.dumps(exact_365d_ts)}, consent_purpose: "Property Sales Call", is_synthetic: 0, live_dial_allowed: 1, suppressed: 0, do_not_call: 1, interest_status: "DO_NOT_CALL" }},
+  // 3. Real lead passing all 10 gates
+  {{ lead_id: "L3", name: "Real Eligible", phone_number: "+919876543211", consent_status: "GRANTED", consent_source: "Web", consent_timestamp: {json.dumps(exact_365d_ts)}, consent_purpose: "Property Sales Call", is_synthetic: 0, live_dial_allowed: 1, suppressed: 0, do_not_call: 0, interest_status: "WARM" }},
+  // 4. Real lead with expired consent (365d + 1s) -> counted in consentGrantedCount (status=GRANTED & not DND), NOT in liveEligibleCount
+  {{ lead_id: "L4", name: "Expired Real", phone_number: "+919876543212", consent_status: "GRANTED", consent_source: "Web", consent_timestamp: {json.dumps(expired_365d_1s_ts)}, consent_purpose: "Property Sales Call", is_synthetic: 0, live_dial_allowed: 1, suppressed: 0, do_not_call: 0, interest_status: "COLD" }},
+];
+
+const kpiDisabled = computeLeadKpiSummary(leads, {{ liveDialAllowed: false, credentialsConfigured: true, consentMaxAgeDays: 365, nowMs: {now_ms} }});
+const kpiEnabled = computeLeadKpiSummary(leads, {{ liveDialAllowed: true, credentialsConfigured: true, consentMaxAgeDays: 365, nowMs: {now_ms} }});
+const boundaryExact = isConsentTimestampValid({json.dumps(exact_365d_ts)}, 365, {now_ms});
+const boundaryExpired = isConsentTimestampValid({json.dumps(expired_365d_1s_ts)}, 365, {now_ms});
+
+console.log(JSON.stringify({{ kpiDisabled, kpiEnabled, boundaryExact, boundaryExpired }}));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", node_script],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    res = json.loads(proc.stdout.strip())
+    assert res["boundaryExact"] is True
+    assert res["boundaryExpired"] is False
+    assert res["kpiDisabled"]["totalLeads"] == 4
+    assert res["kpiDisabled"]["consentGrantedCount"] == 3  # L1, L3, L4 (L2 excluded because do_not_call=1)
+    assert res["kpiDisabled"]["suppressedOrDndCount"] == 1  # L2
+    assert res["kpiDisabled"]["syntheticPreviewCount"] == 1  # L1
+    assert res["kpiDisabled"]["liveEligibleCount"] == 0  # global live_dial_allowed=false
+    assert res["kpiEnabled"]["liveEligibleCount"] == 1  # only L3 passes all 10 gates

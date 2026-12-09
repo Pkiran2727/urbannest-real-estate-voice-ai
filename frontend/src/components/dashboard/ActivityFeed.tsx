@@ -3,6 +3,10 @@ import { formatShortIST } from "@/lib/formatters";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Panel, PanelHeader } from "@/components/ui/primitives";
 
+function redactProviderSid(details: string): string {
+  return (details || "").replace(/(CA[a-f0-9]{4})[a-f0-9]{10,}/gi, "$1••••");
+}
+
 export function ActivityFeed({ audit }: { audit?: AuditResponse }) {
   const events = audit?.events || [];
 
@@ -32,7 +36,8 @@ export function ActivityFeed({ audit }: { audit?: AuditResponse }) {
                 </span>
               </div>
               <p className="mt-0.5 break-words text-[11px] text-[#5B616E] line-clamp-2">
-                <span className="font-medium text-[#0F5C4D]">{ev.lead_id}</span> · {ev.details}
+                <span className="font-medium text-[#0F5C4D]">{ev.lead_id}</span> ·{" "}
+                {redactProviderSid(ev.details)}
               </p>
             </div>
           ))}
