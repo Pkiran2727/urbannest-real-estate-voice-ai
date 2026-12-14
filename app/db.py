@@ -142,10 +142,16 @@ def init_db(db_path: Optional[Path] = None):
           created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
 
+        CREATE TABLE IF NOT EXISTS revoked_sessions(
+          sid_hash TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_leads_consent ON leads(consent_status, suppressed);
         CREATE INDEX IF NOT EXISTS idx_outcomes_lead ON call_outcomes(lead_id);
         CREATE INDEX IF NOT EXISTS idx_units_project ON property_units(project_id);
         CREATE INDEX IF NOT EXISTS idx_prices_project ON pricing_history(project_id, effective_date);
+        CREATE INDEX IF NOT EXISTS idx_revoked_sessions_exp ON revoked_sessions(expires_at);
         ''')
         # Ensure column migrations for leads and projects tables
         leads_cols = {col[1] for col in c.execute("PRAGMA table_info(leads)").fetchall()}
