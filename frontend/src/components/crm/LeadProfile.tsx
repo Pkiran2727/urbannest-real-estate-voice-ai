@@ -1,12 +1,18 @@
-import { useState } from "react";
 import { Eye, EyeOff, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Lead } from "@/types/lead";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { LeadStatusBadge } from "./LeadStatusBadge";
 import { formatBudgetRange, formatIST, maskPhoneNumber } from "@/lib/formatters";
 
-export function LeadProfile({ lead }: { lead: Lead }) {
-  const [revealPhone, setRevealPhone] = useState(false);
+export function LeadProfile({
+  lead,
+  revealPhone = false,
+  onToggleReveal,
+}: {
+  lead: Lead;
+  revealPhone?: boolean;
+  onToggleReveal?: () => void;
+}) {
   const isBlocked = lead.suppressed === 1 || lead.do_not_call === 1 || lead.consent_status !== "GRANTED";
 
   return (
@@ -34,12 +40,12 @@ export function LeadProfile({ lead }: { lead: Lead }) {
             <dt className="text-[12px] text-[#64748B]">Phone Number</dt>
             <dd className="mt-0.5 flex items-center gap-2 font-medium text-[#182230]">
               <span>{revealPhone ? lead.phone_number : maskPhoneNumber(lead.phone_number)}</span>
-              {!isBlocked && (
+              {!isBlocked && onToggleReveal && (
                 <button
                   type="button"
-                  onClick={() => setRevealPhone((v) => !v)}
+                  onClick={onToggleReveal}
                   aria-label="Toggle phone visibility"
-                  className="text-[#64748B] hover:text-[#182230]"
+                  className="text-[#5B616E] hover:text-[#141619]"
                 >
                   {revealPhone ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>

@@ -2,6 +2,7 @@ export interface Lead {
   lead_id: string;
   name: string;
   phone_number: string;
+  phone_valid_e164?: boolean;
   phone_type?: string | null;
   email?: string | null;
   project_interest?: string | null;

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Bell, Menu, Search } from "lucide-react";
+import { Bell, LogOut, Menu, Search } from "lucide-react";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { useOperatorAuth } from "@/components/auth/OperatorAuthGate";
 import { useSystemHealth } from "@/hooks/useSystemHealth";
 import { useAuditLogs } from "@/hooks/useScenarios";
 import { getCurrentISTClock, formatShortIST } from "@/lib/formatters";
@@ -22,6 +23,7 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const navigate = useNavigate();
   const { data: health, isError } = useSystemHealth();
   const { data: audit } = useAuditLogs(6);
+  const { logout } = useOperatorAuth();
 
   const [searchTerm, setSearchTerm] = useState("");
   const [clock, setClock] = useState(getCurrentISTClock);
@@ -130,6 +132,17 @@ export function Topbar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => void logout()}
+          aria-label="Sign out"
+          title="Sign out of operator session"
+          className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#E7E5E0] bg-white px-2.5 text-[12px] font-medium text-[#5B616E] hover:bg-[#F3F2EE] hover:text-[#141619]"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Sign Out</span>
+        </button>
       </div>
     </header>
   );

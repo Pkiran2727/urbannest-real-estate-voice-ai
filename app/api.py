@@ -1,9 +1,18 @@
 import json
+import html
+import hmac
+import re
+import secrets
+import time
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, Query, Request, Response, Form
+from urllib.parse import urlsplit, urlunsplit
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, Form
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .db import init_db, connect
@@ -13,18 +22,19 @@ from .config import (
     LIVE_DIAL_ALLOWED, CONSENT_MAX_AGE_DAYS, DATA_DIR, DB_PATH, AUDIO_DIR,
     OLLAMA_BASE_URL, OLLAMA_MODEL, QDRANT_PATH,
     TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER,
+    TWILIO_WEBHOOK_BASE_URL, TRUST_PROXY_HEADERS, TRUSTED_PROXY_IPS,
+    CORS_ALLOWED_ORIGINS, ENABLE_API_DOCS, OPERATOR_API_TOKEN,
     SARVAM_API_KEY, GROQ_API_KEY, ROOT, DEFAULT_TARGET_PHONE
 )
 from .ingestion import ingest_folder
 from .property import build_structured, build_vector_kb, list_all_projects, get_project_facts, search_brochures
-from .tools import tool_check_eligibility, tool_check_live_dial_eligibility
+from .tools import tool_check_eligibility, tool_check_live_dial_eligibility, _normalize_e164, _is_strict_e164
 from .voice import llm_reply, detect_language, get_sarvam_audio_path, generate_voice_audio
 
 import hashlib
 import base64
 import logging
 import requests
-from fastapi.staticfiles import StaticFiles
 
 # Configure crash-safe file logging (prevents EIO crashes when terminal PTY closes)
 LOG_FILE = ROOT / "logs" / "api.log"
@@ -50,21 +60,272 @@ app = FastAPI(
     description="Local-first agentic voice calling and lead qualification system for real estate.",
     version="2.0.0",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
+    allow_origins=CORS_ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Operator-Token", "X-CSRF-Token", "X-Requested-With"],
 )
 
 STATIC_AUDIO_DIR = ROOT / "static_audio"
 STATIC_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/audio", StaticFiles(directory=str(STATIC_AUDIO_DIR)), name="audio")
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/sim-audio", StaticFiles(directory=str(AUDIO_DIR)), name="sim-audio")
+
+SESSION_COOKIE_NAME = "urbannest_session"
+CSRF_COOKIE_NAME = "urbannest_csrf"
+_SAFE_AUDIO_RE = re.compile(r"^[A-Za-z0-9_.-]+\.(?:mp3|wav)$")
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(?::\d{1,5})?$")
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _is_trusted_proxy_request(request: Request) -> bool:
+    if not TRUST_PROXY_HEADERS:
+        return False
+    client_host = request.client.host if request.client else ""
+    return client_host in TRUSTED_PROXY_IPS
+
+
+def _is_external_https(request: Request) -> bool:
+    if request.url.scheme == "https":
+        return True
+    if _is_trusted_proxy_request(request):
+        fwd_proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        if fwd_proto == "https":
+            return True
+    return False
+
+
+def _extract_origin(url_value: str) -> str:
+    parts = urlsplit((url_value or "").strip())
+    if parts.scheme in ("http", "https") and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}".rstrip("/")
+    return ""
+
+
+def _validate_request_origin(request: Request) -> None:
+    """Validate Origin (or Referer fallback) against explicit CORS_ALLOWED_ORIGINS or same-origin."""
+    origin_hdr = (request.headers.get("Origin") or "").strip().rstrip("/")
+    if not origin_hdr:
+        ref_hdr = (request.headers.get("Referer") or "").strip()
+        if not ref_hdr:
+            return
+        origin_hdr = _extract_origin(ref_hdr)
+        if not origin_hdr:
+            raise HTTPException(403, "Forbidden: invalid Referer header.")
+
+    allowed = set(CORS_ALLOWED_ORIGINS)
+    req_scheme = "https" if _is_external_https(request) else request.url.scheme
+    req_host = (request.headers.get("Host") or request.url.netloc or "").strip()
+    if req_host:
+        allowed.add(f"{req_scheme}://{req_host}".rstrip("/"))
+    if origin_hdr not in allowed:
+        raise HTTPException(403, "Forbidden: untrusted request Origin.")
+
+
+def _hash_sid(sid: str) -> str:
+    return hashlib.sha256(sid.encode("utf-8")).hexdigest()
+
+
+def _derive_csrf_token(sid: str, secret: str) -> str:
+    sig = hmac.new(secret.encode("utf-8"), f"csrf:{sid}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{sid}.{sig}"
+
+
+def _revoke_sid(sid: str, expires_at: int) -> None:
+    now_ts = int(time.time())
+    sid_hash = _hash_sid(sid)
+    with connect() as c:
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS revoked_sessions(sid_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"
+        )
+        c.execute("DELETE FROM revoked_sessions WHERE expires_at < ?", (now_ts,))
+        c.execute(
+            "INSERT OR REPLACE INTO revoked_sessions(sid_hash, expires_at) VALUES (?, ?)",
+            (sid_hash, int(expires_at)),
+        )
+        c.commit()
+
+
+def _is_sid_revoked(sid: str) -> bool:
+    now_ts = int(time.time())
+    sid_hash = _hash_sid(sid)
+    try:
+        with connect() as c:
+            row = c.execute(
+                "SELECT 1 FROM revoked_sessions WHERE sid_hash=? AND expires_at >= ?",
+                (sid_hash, now_ts),
+            ).fetchone()
+            return row is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def _sign_session_cookie(secret: str, ttl_seconds: int = 28800) -> tuple[str, int, str]:
+    exp = int(time.time()) + ttl_seconds
+    sid = secrets.token_hex(16)
+    payload = f"{exp}.{sid}"
+    sig = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}", exp, sid
+
+
+def _parse_and_verify_session_cookie(cookie_val: str, secret: str) -> Optional[tuple[str, int]]:
+    if not cookie_val or not secret:
+        return None
+    parts = cookie_val.split(".")
+    if len(parts) != 3:
+        return None
+    exp_s, sid, provided_sig = parts
+    if not exp_s.isdigit() or not sid:
+        return None
+    payload = f"{exp_s}.{sid}"
+    expected_sig = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(provided_sig, expected_sig):
+        return None
+    exp_ts = int(exp_s)
+    if exp_ts <= int(time.time()):
+        return None
+    if _is_sid_revoked(sid):
+        return None
+    return sid, exp_ts
+
+
+def _verify_session_cookie(cookie_val: str, secret: str) -> bool:
+    return _parse_and_verify_session_cookie(cookie_val, secret) is not None
+
+
+def _has_valid_header_token(request: Request, token: str) -> Optional[bool]:
+    """
+    Returns True if a valid Bearer/X-Operator-Token header is provided,
+    False if an invalid token header was explicitly provided, or None if absent.
+    """
+    auth_hdr = request.headers.get("Authorization", "").strip()
+    if auth_hdr:
+        if not auth_hdr.lower().startswith("bearer "):
+            return False
+        bearer = auth_hdr[7:].strip()
+        return bool(bearer and hmac.compare_digest(bearer, token))
+    header_tok = request.headers.get("X-Operator-Token", "").strip()
+    if header_tok:
+        return hmac.compare_digest(header_tok, token)
+    return None
+
+
+def _is_operator_authenticated(request: Request) -> bool:
+    token = (OPERATOR_API_TOKEN or "").strip()
+    if not token:
+        return False
+    hdr_status = _has_valid_header_token(request, token)
+    if hdr_status is not None:
+        return hdr_status
+    cookie_val = request.cookies.get(SESSION_COOKIE_NAME, "")
+    return _parse_and_verify_session_cookie(cookie_val, token) is not None
+
+
+def require_operator_auth(request: Request) -> None:
+    """Fail-closed operator authentication + CSRF/Origin dependency for CRM and mutating routes."""
+    token = (OPERATOR_API_TOKEN or "").strip()
+    if not token:
+        raise HTTPException(
+            503,
+            "Operator authentication is not configured. Set URBANNEST_OPERATOR_TOKEN.",
+        )
+    hdr_status = _has_valid_header_token(request, token)
+    if hdr_status is True:
+        return
+    if hdr_status is False:
+        raise HTTPException(
+            401,
+            "Unauthorized: valid operator session cookie or Bearer token required.",
+        )
+
+    cookie_val = request.cookies.get(SESSION_COOKIE_NAME, "")
+    parsed = _parse_and_verify_session_cookie(cookie_val, token)
+    if not parsed:
+        raise HTTPException(
+            401,
+            "Unauthorized: valid operator session cookie or Bearer token required.",
+        )
+
+    sid, _ = parsed
+    if request.method.upper() in _MUTATING_METHODS:
+        _validate_request_origin(request)
+        csrf_hdr = (request.headers.get("X-CSRF-Token") or "").strip()
+        csrf_cookie = (request.cookies.get(CSRF_COOKIE_NAME) or "").strip()
+        expected_csrf = _derive_csrf_token(sid, token)
+        if (
+            not csrf_hdr
+            or not csrf_cookie
+            or not hmac.compare_digest(csrf_hdr, csrf_cookie)
+            or not hmac.compare_digest(csrf_hdr, expected_csrf)
+        ):
+            raise HTTPException(403, "Invalid or missing CSRF token.")
+
+
+def _safe_audio_response(base_dir: Path, filename: str) -> FileResponse:
+    if not _SAFE_AUDIO_RE.match(filename):
+        raise HTTPException(404, "Audio file not found")
+    target = (base_dir / filename).resolve()
+    base_resolved = base_dir.resolve()
+    if not target.is_relative_to(base_resolved) or not target.is_file():
+        raise HTTPException(404, "Audio file not found")
+    media_type = "audio/wav" if filename.endswith(".wav") else "audio/mpeg"
+    return FileResponse(path=str(target), media_type=media_type, filename=filename)
+
+
+@app.get("/audio/{filename}")
+def serve_telephony_audio(filename: str):
+    """Read-only audio asset endpoint used by Twilio <Play> during calls."""
+    return _safe_audio_response(STATIC_AUDIO_DIR, filename)
+
+
+@app.get("/sim-audio/{filename}", dependencies=[Depends(require_operator_auth)])
+def serve_simulation_audio(filename: str):
+    """Authenticated simulator audio asset endpoint."""
+    return _safe_audio_response(AUDIO_DIR, filename)
+
+
+def _mask_phone(phone: Optional[str]) -> str:
+    s = (phone or "").strip()
+    if not s:
+        return ""
+    if s.upper().startswith("TEST-NUM"):
+        return s
+    if len(s) <= 6:
+        return "•" * len(s)
+    return f"{s[:3]}{'•' * max(3, len(s) - 6)}{s[-3:]}"
+
+
+def _mask_email(email: Optional[str]) -> str:
+    s = (email or "").strip()
+    if not s:
+        return ""
+    if "@" not in s:
+        return "***"
+    local, domain = s.split("@", 1)
+    prefix = local[0] if local else "*"
+    return f"{prefix}***@{domain}"
+
+
+def _serialize_lead(row_dict: Dict[str, Any], unmask: bool = False) -> Dict[str, Any]:
+    d = dict(row_dict)
+    raw_phone = d.get("phone_number") or ""
+    d["phone_valid_e164"] = _is_strict_e164(_normalize_e164(raw_phone))
+    allow_raw = (
+        unmask
+        and d.get("consent_status") == "GRANTED"
+        and d.get("suppressed") == 0
+        and d.get("do_not_call") == 0
+    )
+    if not allow_raw:
+        d["phone_number"] = _mask_phone(raw_phone)
+        d["email"] = _mask_email(d.get("email"))
+    return d
 
 def synthesize_sarvam_telugu_audio(text: str) -> Optional[str]:
     """Synthesize ultra-realistic Indic/Indian-English voice audio using Sarvam AI. Returns audio filename or None."""
@@ -132,6 +393,114 @@ class CallTurnRequest(BaseModel):
     language: Optional[str] = "Telugu"
     turns: Optional[List[Dict[str, str]]] = None
 
+
+class OperatorAuthRequest(BaseModel):
+    token: str = Field(..., min_length=1)
+
+
+@app.get("/auth/session")
+def get_auth_session(request: Request):
+    """Non-secret session state endpoint for UI login workflow."""
+    configured = (OPERATOR_API_TOKEN or "").strip()
+    authed = _is_operator_authenticated(request)
+    csrf_tok: Optional[str] = None
+    if authed and configured:
+        parsed = _parse_and_verify_session_cookie(request.cookies.get(SESSION_COOKIE_NAME, ""), configured)
+        if parsed:
+            csrf_tok = _derive_csrf_token(parsed[0], configured)
+    return {
+        "auth_configured": bool(configured),
+        "authenticated": authed,
+        "csrf_token": csrf_tok,
+    }
+
+
+@app.post("/auth/session")
+def create_auth_session(req: OperatorAuthRequest, request: Request, response: Response):
+    """Exchange a valid operator token for an HttpOnly SameSite=Lax session cookie + CSRF token."""
+    _validate_request_origin(request)
+    configured = (OPERATOR_API_TOKEN or "").strip()
+    if not configured:
+        raise HTTPException(
+            503,
+            "Operator authentication is not configured. Set URBANNEST_OPERATOR_TOKEN.",
+        )
+    if not hmac.compare_digest(req.token.strip(), configured):
+        raise HTTPException(401, "Invalid operator token.")
+    signed, _exp, sid = _sign_session_cookie(configured)
+    csrf_token = _derive_csrf_token(sid, configured)
+    is_https = _is_external_https(request)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=signed,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        path="/",
+        max_age=28800,
+    )
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=csrf_token,
+        httponly=False,
+        samesite="lax",
+        secure=is_https,
+        path="/",
+        max_age=28800,
+    )
+    return {"authenticated": True, "csrf_token": csrf_token}
+
+
+@app.delete("/auth/session")
+def delete_auth_session(request: Request, response: Response):
+    configured = (OPERATOR_API_TOKEN or "").strip()
+    cookie_val = request.cookies.get(SESSION_COOKIE_NAME, "")
+    parsed = _parse_and_verify_session_cookie(cookie_val, configured) if (configured and cookie_val) else None
+    hdr_status = _has_valid_header_token(request, configured) if configured else None
+
+    if parsed and hdr_status is not True:
+        _validate_request_origin(request)
+        csrf_hdr = (request.headers.get("X-CSRF-Token") or "").strip()
+        csrf_cookie = (request.cookies.get(CSRF_COOKIE_NAME) or "").strip()
+        expected_csrf = _derive_csrf_token(parsed[0], configured)
+        if (
+            not csrf_hdr
+            or not csrf_cookie
+            or not hmac.compare_digest(csrf_hdr, csrf_cookie)
+            or not hmac.compare_digest(csrf_hdr, expected_csrf)
+        ):
+            raise HTTPException(403, "Invalid or missing CSRF token.")
+
+    if parsed:
+        _revoke_sid(parsed[0], parsed[1])
+
+    is_https = _is_external_https(request)
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", samesite="lax", secure=is_https)
+    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/", samesite="lax", secure=is_https)
+    return {"authenticated": False}
+
+
+@app.get("/openapi.json", dependencies=[Depends(require_operator_auth)], include_in_schema=False)
+def protected_openapi():
+    if not ENABLE_API_DOCS:
+        raise HTTPException(404, "API documentation is disabled.")
+    return app.openapi()
+
+
+@app.get("/docs", dependencies=[Depends(require_operator_auth)], include_in_schema=False)
+def protected_swagger_ui():
+    if not ENABLE_API_DOCS:
+        raise HTTPException(404, "API documentation is disabled.")
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=f"{app.title} - Docs")
+
+
+@app.get("/redoc", dependencies=[Depends(require_operator_auth)], include_in_schema=False)
+def protected_redoc():
+    if not ENABLE_API_DOCS:
+        raise HTTPException(404, "API documentation is disabled.")
+    return get_redoc_html(openapi_url="/openapi.json", title=f"{app.title} - ReDoc")
+
+
 @app.get("/health")
 def health():
     return {
@@ -139,10 +508,10 @@ def health():
         "service": "UrbanNest Real Estate Agentic Voice AI",
         "mode": "live_telephony" if LIVE_DIAL_ALLOWED else "simulation_only",
         "live_dial_allowed": LIVE_DIAL_ALLOWED,
-        "database": str(DB_PATH)
     }
 
-@app.get("/leads")
+
+@app.get("/leads", dependencies=[Depends(require_operator_auth)])
 def get_leads(
     limit: int = Query(default=100, ge=1, le=500),
     interest: Optional[str] = None,
@@ -164,10 +533,12 @@ def get_leads(
         query += " ORDER BY lead_id LIMIT ?"
         params.append(limit)
         rows = c.execute(query, params).fetchall()
-        return [dict(x) for x in rows]
+        # List responses always mask raw phone numbers & emails to minimize PII exposure
+        return [_serialize_lead(dict(x), unmask=False) for x in rows]
 
-@app.get("/leads/{lead_id}")
-def get_lead_detail(lead_id: str):
+
+@app.get("/leads/{lead_id}", dependencies=[Depends(require_operator_auth)])
+def get_lead_detail(lead_id: str, unmask: bool = Query(default=False)):
     with connect() as c:
         lead = c.execute("SELECT * FROM leads WHERE lead_id=?", (lead_id,)).fetchone()
         if not lead:
@@ -175,23 +546,26 @@ def get_lead_detail(lead_id: str):
         outcomes = c.execute("SELECT * FROM call_outcomes WHERE lead_id=? ORDER BY created_at DESC", (lead_id,)).fetchall()
         events = c.execute("SELECT * FROM events WHERE lead_id=? ORDER BY created_at DESC", (lead_id,)).fetchall()
         return {
-            "lead": dict(lead),
+            "lead": _serialize_lead(dict(lead), unmask=unmask),
             "outcomes": [dict(o) for o in outcomes],
             "events": [dict(e) for e in events]
         }
 
-@app.get("/projects")
+
+@app.get("/projects", dependencies=[Depends(require_operator_auth)])
 def get_projects():
     return list_all_projects()
 
-@app.get("/projects/{project_name}")
+
+@app.get("/projects/{project_name}", dependencies=[Depends(require_operator_auth)])
 def get_project(project_name: str):
     facts = get_project_facts(project_name)
     if "error" in facts:
         raise HTTPException(404, facts["error"])
     return facts
 
-@app.post("/simulate")
+
+@app.post("/simulate", dependencies=[Depends(require_operator_auth)])
 def simulate_turn(req: SimulateRequest):
     try:
         return run_simulation(
@@ -204,7 +578,8 @@ def simulate_turn(req: SimulateRequest):
     except Exception as e:
         raise HTTPException(400, str(e))
 
-@app.post("/call/start")
+
+@app.post("/call/start", dependencies=[Depends(require_operator_auth)])
 def start_call(lead_id: str, language: Optional[str] = Query(default=None)):
     gate = tool_check_eligibility(lead_id)
     if not gate["eligible"]:
@@ -239,7 +614,7 @@ def start_call(lead_id: str, language: Optional[str] = Query(default=None)):
         "turns": [{"role": "assistant", "text": greeting, "audio": audio_path}],
     }
 
-@app.post("/call/turn")
+@app.post("/call/turn", dependencies=[Depends(require_operator_auth)])
 def call_turn(req: CallTurnRequest):
     try:
         state = run_simulation(
@@ -253,10 +628,19 @@ def call_turn(req: CallTurnRequest):
     except Exception as e:
         raise HTTPException(400, str(e))
 
-@app.post("/campaign/run")
+
+@app.post("/campaign/run", dependencies=[Depends(require_operator_auth)])
 def run_batch_campaign(req: CampaignRequest):
+    """Run controlled batch call simulation strictly over consent-granted, active synthetic leads."""
     with connect() as c:
-        query = "SELECT lead_id FROM leads WHERE consent_status='GRANTED' AND suppressed=0 ORDER BY lead_id LIMIT ?"
+        query = """
+            SELECT lead_id FROM leads
+            WHERE consent_status='GRANTED'
+              AND suppressed=0
+              AND do_not_call=0
+              AND is_synthetic=1
+            ORDER BY lead_id LIMIT ?
+        """
         rows = c.execute(query, (req.count,)).fetchall()
         eligible_ids = [r["lead_id"] for r in rows]
 
@@ -270,18 +654,22 @@ def run_batch_campaign(req: CampaignRequest):
 
     return {
         "campaign_completed": True,
+        "mode": "simulation_only",
+        "live_dial_allowed": False,
         "leads_called": len(eligible_ids),
         "results": results
     }
 
-@app.get("/scenarios")
+
+@app.get("/scenarios", dependencies=[Depends(require_operator_auth)])
 def get_scenarios():
     scenarios_path = DATA_DIR / "call_scenarios" / "25_call_scenarios.json"
     if scenarios_path.exists():
         return json.loads(scenarios_path.read_text())
     return []
 
-@app.post("/scenarios/{scenario_id}/run")
+
+@app.post("/scenarios/{scenario_id}/run", dependencies=[Depends(require_operator_auth)])
 def run_scenario(scenario_id: str):
     scenarios_path = DATA_DIR / "call_scenarios" / "25_call_scenarios.json"
     if not scenarios_path.exists():
@@ -308,14 +696,32 @@ def run_scenario(scenario_id: str):
     }
     utterance = sample_utterances.get(scenario_id, f"I am asking about: {behavior}")
 
-    # Use first available granted lead
+    # Use first eligible active synthetic lead (never real, DND, or suppressed leads)
     with connect() as c:
-        lead = c.execute("SELECT lead_id FROM leads WHERE consent_status='GRANTED' AND suppressed=0 LIMIT 1").fetchone()
-        lid = lead["lead_id"] if lead else "UN-L0001"
+        lead = c.execute(
+            """
+            SELECT lead_id FROM leads
+            WHERE consent_status='GRANTED'
+              AND suppressed=0
+              AND do_not_call=0
+              AND is_synthetic=1
+            ORDER BY lead_id
+            LIMIT 1
+            """
+        ).fetchone()
+    if not lead:
+        raise HTTPException(404, "No eligible synthetic lead available for scenario simulation.")
+    lid = lead["lead_id"]
+    gate = tool_check_eligibility(lid)
+    if not gate["eligible"]:
+        raise HTTPException(403, f"Lead not eligible for scenario simulation: {gate['reason']}")
 
     sim = run_simulation(lid, utterance)
     return {
         "scenario": target,
+        "lead_id": lid,
+        "mode": "simulation_only",
+        "live_dial_allowed": False,
         "input_utterance": utterance,
         "agent_response": sim.get("assistant_text"),
         "language": sim.get("language"),
@@ -323,14 +729,15 @@ def run_scenario(scenario_id: str):
         "status": sim.get("status")
     }
 
-@app.post("/outcomes")
+@app.post("/outcomes", dependencies=[Depends(require_operator_auth)])
 def outcome(req: OutcomeRequest):
     try:
         return finalize_simulated_call(req.lead_id, req.outcome.model_dump())
     except Exception as e:
         raise HTTPException(400, str(e))
 
-@app.post("/ingest")
+
+@app.post("/ingest", dependencies=[Depends(require_operator_auth)])
 def ingest(data_dir: Optional[str] = None):
     try:
         target = Path(data_dir) if data_dir else DATA_DIR
@@ -338,7 +745,8 @@ def ingest(data_dir: Optional[str] = None):
     except Exception as e:
         raise HTTPException(400, str(e))
 
-@app.post("/build-property-db")
+
+@app.post("/build-property-db", dependencies=[Depends(require_operator_auth)])
 def build_property_db(data_dir: Optional[str] = None):
     try:
         target = Path(data_dir) if data_dir else DATA_DIR
@@ -348,12 +756,14 @@ def build_property_db(data_dir: Optional[str] = None):
     except Exception as e:
         raise HTTPException(400, str(e))
 
+
 class LiveCallRequest(BaseModel):
     to_number: str = DEFAULT_TARGET_PHONE
     lead_id: Optional[str] = "UN-L0001"
     host_url: Optional[str] = None  # ngrok public url
 
-@app.post("/dial")
+
+@app.post("/dial", dependencies=[Depends(require_operator_auth)])
 def dial_live(req: LiveCallRequest):
     """Initiate a live phone call to customer via Twilio after strict 10-point safety gating."""
     creds_ok = bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_PHONE_NUMBER)
@@ -594,16 +1004,87 @@ def _twilio_gather_twiml(respond_url: str, play_or_say_tag: str, language: str =
         "UrbanNest Heights, GreenVista, SkyResidency, LakeView Homes, Kokapet, Narsingi, "
         "Tellapur, Miyapur, 2 BHK, 3 BHK, price, budget, site visit, Sunday, English, Telugu, crore, lakhs"
     )
+    safe_respond = html.escape(respond_url, quote=True)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Response>
-    <Gather input="speech" action="{respond_url}" method="POST" timeout="4" speechTimeout="auto" actionOnEmptyResult="true" language="{stt_lang}" hints="{hints}">
+    <Gather input="speech" action="{safe_respond}" method="POST" timeout="4" speechTimeout="auto" actionOnEmptyResult="true" language="{stt_lang}" hints="{hints}">
         {play_or_say_tag}
     </Gather>
-    <Redirect method="POST">{respond_url}</Redirect>
+    <Redirect method="POST">{safe_respond}</Redirect>
 </Response>"""
 
 
-@app.get("/live-calls")
+def _resolve_twilio_external_url(request: Request) -> tuple[str, str]:
+    """
+    Reconstruct the exact externally visible URL and base origin used by Twilio
+    to sign X-Twilio-Signature, validating configured base URL or strict proxy headers.
+    """
+    parsed = urlsplit(str(request.url))
+    scheme = parsed.scheme
+    netloc = parsed.netloc
+    path = parsed.path
+
+    configured_base = (TWILIO_WEBHOOK_BASE_URL or "").strip().rstrip("/")
+    if configured_base:
+        base_parts = urlsplit(configured_base)
+        if base_parts.scheme in ("http", "https") and base_parts.netloc:
+            scheme = base_parts.scheme
+            netloc = base_parts.netloc
+            prefix = base_parts.path.rstrip("/")
+            if prefix and not path.startswith(prefix + "/"):
+                path = f"{prefix}{path}"
+    elif _is_trusted_proxy_request(request):
+        fwd_proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        fwd_host = request.headers.get("X-Forwarded-Host", "").split(",")[0].strip()
+        if fwd_proto in ("http", "https"):
+            scheme = fwd_proto
+        if fwd_host and _SAFE_HOST_RE.match(fwd_host):
+            netloc = fwd_host
+
+    full_url = urlunsplit((scheme, netloc, path, parsed.query, ""))
+    base_prefix = ""
+    if configured_base:
+        base_prefix = urlsplit(configured_base).path.rstrip("/")
+    base_origin = urlunsplit((scheme, netloc, base_prefix, "", "")).rstrip("/")
+    return full_url, base_origin
+
+
+async def _verify_twilio_webhook_request(request: Request) -> tuple[dict[str, str], str]:
+    """
+    Verify X-Twilio-Signature using Twilio's official RequestValidator before
+    processing webhook parameters, sessions, or database writes.
+    Never bypassed in simulation mode.
+    """
+    auth_token = (TWILIO_AUTH_TOKEN or "").strip()
+    if not auth_token:
+        raise HTTPException(
+            503,
+            "Twilio webhook verification is unavailable: TWILIO_AUTH_TOKEN is not configured.",
+        )
+
+    signature = request.headers.get("X-Twilio-Signature", "").strip()
+    if not signature:
+        logger.warning("Rejected Twilio webhook without X-Twilio-Signature on %s", request.url.path)
+        raise HTTPException(403, "Missing X-Twilio-Signature header.")
+
+    form_params: dict[str, str] = {}
+    if request.method == "POST":
+        raw_form = await request.form()
+        form_params = {str(k): str(v) for k, v in raw_form.items()}
+
+    external_url, base_origin = _resolve_twilio_external_url(request)
+
+    from twilio.request_validator import RequestValidator
+
+    validator = RequestValidator(auth_token)
+    if not validator.validate(external_url, form_params, signature):
+        logger.warning("Rejected invalid X-Twilio-Signature on %s", request.url.path)
+        raise HTTPException(403, "Invalid Twilio webhook signature.")
+
+    return form_params, base_origin
+
+
+@app.get("/live-calls", dependencies=[Depends(require_operator_auth)])
 def list_live_calls(limit: int = Query(default=10, ge=1, le=50)):
     """Fetch recent live Twilio PSTN calls and transcripts from SQLite."""
     with connect() as c:
@@ -622,7 +1103,7 @@ def list_live_calls(limit: int = Query(default=10, ge=1, le=50)):
 @app.api_route("/twilio/voice", methods=["GET", "POST"])
 async def twilio_voice_webhook(request: Request, lead_id: Optional[str] = "UN-L0001"):
     """Initial greeting when customer answers the phone call."""
-    form_data = await request.form() if request.method == "POST" else {}
+    form_data, base = await _verify_twilio_webhook_request(request)
     call_sid = str(form_data.get("CallSid") or request.query_params.get("CallSid") or f"CALL-{lead_id}")
     logger.info("/twilio/voice called. Lead=%s CallSid=%s", lead_id, call_sid)
 
@@ -631,16 +1112,15 @@ async def twilio_voice_webhook(request: Request, lead_id: Optional[str] = "UN-L0
     if not session["turns"]:
         session["turns"].append({"role": "assistant", "text": greeting})
 
-    base = str(request.base_url).rstrip("/")
     respond_url = f"{base}/twilio/respond?lead_id={session['lead_id']}"
 
     audio_fn = synthesize_sarvam_telugu_audio(greeting)
     _persist_live_session(session, audio_fn=audio_fn)
 
     play_tag = (
-        f'<Play>{base}/audio/{audio_fn}</Play>'
+        f'<Play>{html.escape(f"{base}/audio/{audio_fn}", quote=True)}</Play>'
         if audio_fn else
-        f'<Say voice="Google.te-IN-Standard-A" language="te-IN">{greeting}</Say>'
+        f'<Say voice="Google.te-IN-Standard-A" language="te-IN">{html.escape(greeting)}</Say>'
     )
     twiml = _twilio_gather_twiml(respond_url, play_tag, language=session.get("language", "Telugu"))
     return Response(content=twiml, media_type="application/xml")
@@ -649,13 +1129,12 @@ async def twilio_voice_webhook(request: Request, lead_id: Optional[str] = "UN-L0
 @app.api_route("/twilio/respond", methods=["GET", "POST"])
 async def twilio_respond_webhook(request: Request, lead_id: Optional[str] = "UN-L0001"):
     """Handle customer speech with conversation memory, grounded DB facts, and live transcript logging."""
-    form_data = await request.form() if request.method == "POST" else {}
+    form_data, base = await _verify_twilio_webhook_request(request)
     call_sid = str(form_data.get("CallSid") or request.query_params.get("CallSid") or f"CALL-{lead_id}")
     speech_result = str(form_data.get("SpeechResult") or request.query_params.get("SpeechResult") or "").strip()
     logger.info("/twilio/respond called. CallSid=%s SpeechResult=%r", call_sid, speech_result)
 
     session = _load_or_init_live_session(call_sid, lead_id)
-    base = str(request.base_url).rstrip("/")
     respond_url = f"{base}/twilio/respond?lead_id={session['lead_id']}"
 
     if not speech_result:
@@ -668,9 +1147,9 @@ async def twilio_respond_webhook(request: Request, lead_id: Optional[str] = "UN-
         )
         audio_fn = synthesize_sarvam_telugu_audio(fallback_msg)
         play_tag = (
-            f'<Play>{base}/audio/{audio_fn}</Play>'
+            f'<Play>{html.escape(f"{base}/audio/{audio_fn}", quote=True)}</Play>'
             if audio_fn else
-            f'<Say voice="Google.te-IN-Standard-A" language="te-IN">{fallback_msg}</Say>'
+            f'<Say voice="Google.te-IN-Standard-A" language="te-IN">{html.escape(fallback_msg)}</Say>'
         )
         twiml = _twilio_gather_twiml(respond_url, play_tag, language=lang)
         return Response(content=twiml, media_type="application/xml")
@@ -703,9 +1182,9 @@ async def twilio_respond_webhook(request: Request, lead_id: Optional[str] = "UN-
     _persist_live_session(session, audio_fn=audio_fn)
 
     play_tag = (
-        f'<Play>{base}/audio/{audio_fn}</Play>'
+        f'<Play>{html.escape(f"{base}/audio/{audio_fn}", quote=True)}</Play>'
         if audio_fn else
-        f'<Say voice="Google.te-IN-Standard-A" language="te-IN">{agent_reply}</Say>'
+        f'<Say voice="Google.te-IN-Standard-A" language="te-IN">{html.escape(agent_reply)}</Say>'
     )
     twiml = _twilio_gather_twiml(respond_url, play_tag, language=lang)
     return Response(content=twiml, media_type="application/xml")
@@ -715,7 +1194,7 @@ async def twilio_respond_webhook(request: Request, lead_id: Optional[str] = "UN-
 # READ-ONLY OPERATIONAL ENDPOINTS FOR REACT SAAS FRONTEND
 # ==============================================================================
 
-@app.get("/outcomes")
+@app.get("/outcomes", dependencies=[Depends(require_operator_auth)])
 def list_call_outcomes(limit: int = Query(default=50, ge=1, le=200)):
     """Read-only list of recent call outcomes across all leads."""
     with connect() as c:
@@ -733,7 +1212,7 @@ def list_call_outcomes(limit: int = Query(default=50, ge=1, le=200)):
         return [dict(r) for r in rows]
 
 
-@app.get("/audit")
+@app.get("/audit", dependencies=[Depends(require_operator_auth)])
 def get_audit_logs(limit: int = Query(default=30, ge=1, le=100)):
     """Read-only audit dataset: CRM events, ingestion history, and quarantined rows."""
     with connect() as c:
@@ -753,7 +1232,7 @@ def get_audit_logs(limit: int = Query(default=30, ge=1, le=100)):
         }
 
 
-@app.get("/brochures/search")
+@app.get("/brochures/search", dependencies=[Depends(require_operator_auth)])
 def search_property_brochures(q: str = Query(..., min_length=1), limit: int = Query(default=4, ge=1, le=10)):
     """Read-only semantic search over indexed UrbanNest PDF brochures."""
     try:
@@ -763,7 +1242,7 @@ def search_property_brochures(q: str = Query(..., min_length=1), limit: int = Qu
         raise HTTPException(500, f"Brochure search failed: {e}")
 
 
-@app.get("/system/status")
+@app.get("/system/status", dependencies=[Depends(require_operator_auth)])
 def get_system_status():
     """Live operational health checks across SQLite, Ollama, Qdrant, STT, TTS, and Telephony (no secrets)."""
     import importlib.util

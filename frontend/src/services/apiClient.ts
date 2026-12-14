@@ -18,22 +18,56 @@ interface RequestOptions extends RequestInit {
   retries?: number;
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+let csrfTokenMemory: string | null = null;
+
+export function registerUnauthorizedHandler(fn: (() => void) | null) {
+  unauthorizedHandler = fn;
+}
+
+export function setCsrfToken(token: string | null) {
+  csrfTokenMemory = token ? token.trim() : null;
+}
+
+export function getCsrfToken(): string | null {
+  if (csrfTokenMemory) return csrfTokenMemory;
+  if (typeof document !== "undefined" && document.cookie) {
+    const match = document.cookie
+      .split(";")
+      .map((p) => p.trim())
+      .find((p) => p.startsWith("urbannest_csrf="));
+    if (match) {
+      return decodeURIComponent(match.slice("urbannest_csrf=".length));
+    }
+  }
+  return null;
+}
+
 async function rawRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { timeoutMs = 15000, headers, ...rest } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
+  const method = (rest.method || "GET").toUpperCase();
+  const isMutating = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+  const csrf = isMutating ? getCsrfToken() : null;
+
   try {
     const res = await fetch(`${API_BASE_URL}${path}`, {
       ...rest,
+      credentials: "include",
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
         ...headers,
       },
     });
 
     if (!res.ok) {
+      if (res.status === 401 && path !== "/auth/session" && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
       let detail = `${res.status} ${res.statusText}`;
       try {
         const body = await res.json();
@@ -83,6 +117,13 @@ export async function apiPost<T>(path: string, body?: unknown, timeoutMs = 45000
   return rawRequest<T>(path, {
     method: "POST",
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    timeoutMs,
+  });
+}
+
+export async function apiDelete<T>(path: string, timeoutMs = 15000): Promise<T> {
+  return rawRequest<T>(path, {
+    method: "DELETE",
     timeoutMs,
   });
 }

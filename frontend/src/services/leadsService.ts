@@ -18,7 +18,8 @@ export const leadsService = {
     return apiGet<Lead[]>(`/leads?${q.toString()}`);
   },
 
-  detail(leadId: string): Promise<LeadDetailResponse> {
-    return apiGet<LeadDetailResponse>(`/leads/${encodeURIComponent(leadId)}`);
+  detail(leadId: string, unmask = false): Promise<LeadDetailResponse> {
+    const qs = unmask ? "?unmask=true" : "";
+    return apiGet<LeadDetailResponse>(`/leads/${encodeURIComponent(leadId)}${qs}`);
   },
 };

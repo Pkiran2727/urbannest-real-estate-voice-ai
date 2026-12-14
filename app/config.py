@@ -28,5 +28,21 @@ SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "")
 DEFAULT_TARGET_PHONE = os.getenv("DEFAULT_TARGET_PHONE", "+919999999999")
 DEFAULT_WEBHOOK_URL = os.getenv("DEFAULT_WEBHOOK_URL", "https://your-ngrok-url.ngrok-free.dev")
 
+# Operator API authentication & Twilio webhook security (never hardcoded in frontend)
+OPERATOR_API_TOKEN = os.getenv("URBANNEST_OPERATOR_TOKEN", "").strip()
+TWILIO_WEBHOOK_BASE_URL = os.getenv("TWILIO_WEBHOOK_BASE_URL", "").strip().rstrip("/")
+TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "false").lower() == "true"
+TRUSTED_PROXY_IPS = frozenset(
+    ip.strip()
+    for ip in os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1").split(",")
+    if ip.strip()
+)
+CORS_ALLOWED_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if origin.strip()
+]
+ENABLE_API_DOCS = os.getenv("ENABLE_API_DOCS", "true").lower() == "true"
+
 for folder in (DB_PATH.parent, QDRANT_PATH, ROOT / "logs", ROOT / "exports", AUDIO_DIR, ROOT / "reports"):
     folder.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
+import { OperatorAuthGate } from "@/components/auth/OperatorAuthGate";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -14,7 +15,7 @@ const queryClient = new QueryClient({
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
-      {children}
+      <OperatorAuthGate>{children}</OperatorAuthGate>
       <Toaster position="top-right" richColors />
     </QueryClientProvider>
   );

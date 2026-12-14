@@ -26,6 +26,7 @@ interface CallControlsProps {
   liveEligible: boolean;
   liveStatusLabel: string;
   storedPhone?: string | null;
+  authorizedPhone?: string | null;
   onTargetNumberChange?: (val: string) => void;
   simLanguage: string;
   onSimLanguageChange: (lang: string) => void;
@@ -42,6 +43,7 @@ export function CallControls({
   liveEligible,
   liveStatusLabel,
   storedPhone,
+  authorizedPhone,
   onTargetNumberChange,
   simLanguage,
   onSimLanguageChange,
@@ -52,7 +54,14 @@ export function CallControls({
   onResetSim,
   onDialLive,
 }: CallControlsProps) {
-  const normalizedStoredPhone = normalizeE164(storedPhone);
+  const safeAuthorizedPhone =
+    liveEligible &&
+    authorizedPhone &&
+    !authorizedPhone.includes("•") &&
+    !authorizedPhone.includes("*")
+      ? normalizeE164(authorizedPhone)
+      : "";
+  const prefillPhone = isStrictE164(safeAuthorizedPhone) ? safeAuthorizedPhone : "";
 
   const {
     register,
@@ -63,14 +72,14 @@ export function CallControls({
   } = useForm<DialFormValues>({
     resolver: zodResolver(dialSchema),
     defaultValues: {
-      to_number: normalizedStoredPhone,
+      to_number: prefillPhone,
       host_url: "https://your-ngrok-url.ngrok-free.dev",
     },
   });
 
   useEffect(() => {
-    setValue("to_number", normalizedStoredPhone);
-  }, [normalizedStoredPhone, setValue]);
+    setValue("to_number", prefillPhone);
+  }, [prefillPhone, setValue]);
 
   const watchedNumber = watch("to_number");
   useEffect(() => {
@@ -150,14 +159,22 @@ export function CallControls({
           <label className="block text-[11px] font-medium text-[#5B616E]">
             Target Phone Number
           </label>
-          <input
-            type="text"
-            {...register("to_number")}
-            value={liveEligible ? undefined : maskPhoneNumber(storedPhone)}
-            readOnly={!liveEligible}
-            disabled={!liveEligible}
-            className="mt-1 h-8 w-full rounded-[8px] border border-[#E7E5E0] bg-[#FAF9F6] px-2.5 text-[12px] text-[#141619] focus:border-[#0F5C4D] focus:bg-white focus:outline-none disabled:opacity-60"
-          />
+          {liveEligible ? (
+            <input
+              type="text"
+              {...register("to_number")}
+              className="mt-1 h-8 w-full rounded-[8px] border border-[#E7E5E0] bg-[#FAF9F6] px-2.5 text-[12px] text-[#141619] focus:border-[#0F5C4D] focus:bg-white focus:outline-none"
+            />
+          ) : (
+            <input
+              type="text"
+              value={maskPhoneNumber(storedPhone)}
+              readOnly
+              disabled
+              aria-label="Target Phone Number (Masked)"
+              className="mt-1 h-8 w-full rounded-[8px] border border-[#E7E5E0] bg-[#FAF9F6] px-2.5 text-[12px] text-[#141619] disabled:opacity-60"
+            />
+          )}
           {errors.to_number && liveEligible && (
             <p className="mt-1 text-[11px] text-[#B42318]">{errors.to_number.message}</p>
           )}

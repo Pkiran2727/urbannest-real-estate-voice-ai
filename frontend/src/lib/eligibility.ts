@@ -146,15 +146,17 @@ export function evaluateLiveEligibility({
     return { eligible: false, label: "Blocked — Live Dial Disabled" };
   }
   const storedPhone = normalizeE164(lead.phone_number);
-  if (!isStrictE164(storedPhone)) {
+  const storedValid = isStrictE164(storedPhone);
+  const hasValidPhone = storedValid || lead.phone_valid_e164 === true;
+  if (!hasValidPhone) {
     return { eligible: false, label: "Blocked — Invalid Phone" };
   }
   const typedPhone = normalizeE164(targetNumberInput);
-  if (typedPhone) {
+  if (typedPhone && !typedPhone.includes("•") && !typedPhone.includes("*")) {
     if (!isStrictE164(typedPhone)) {
       return { eligible: false, label: "Blocked — Invalid Phone" };
     }
-    if (typedPhone !== storedPhone) {
+    if (storedValid && typedPhone !== storedPhone) {
       return { eligible: false, label: "Blocked — Number Mismatch" };
     }
   }

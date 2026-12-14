@@ -35,7 +35,8 @@ function parseTranscript(raw?: string | null) {
 export function LeadDetailPage() {
   const { leadId } = useParams<{ leadId: string }>();
   const navigate = useNavigate();
-  const { data, isLoading, error, refetch } = useLeadDetail(leadId);
+  const [revealPii, setRevealPii] = useState(false);
+  const { data, isLoading, error, refetch } = useLeadDetail(leadId, revealPii);
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
 
   if (isLoading) return <LoadingState label="Loading customer profile..." />;
@@ -80,7 +81,11 @@ export function LeadDetailPage() {
         }
       />
 
-      <LeadProfile lead={lead} />
+      <LeadProfile
+        lead={lead}
+        revealPhone={revealPii}
+        onToggleReveal={() => setRevealPii((v) => !v)}
+      />
 
       {/* Detail Tabs */}
       <div className="mt-6 border-b border-[#E5EAF0]">

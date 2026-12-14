@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Send } from "lucide-react";
 import { toast } from "sonner";
 import { useLeads } from "@/hooks/useLeads";
+import { useLeadDetail } from "@/hooks/useLeadDetail";
 import { useLiveCalls } from "@/hooks/useLiveCalls";
 import { useSystemHealth, useSystemStatus } from "@/hooks/useSystemHealth";
 import { callsService } from "@/services/callsService";
@@ -13,7 +14,7 @@ import { ConversationTranscript } from "./ConversationTranscript";
 import { QualificationPanel, type QualificationSnapshot } from "./QualificationPanel";
 import { CallControls } from "./CallControls";
 import { StatusBadge } from "@/components/common/StatusBadge";
-import { evaluateLiveEligibility } from "@/lib/eligibility";
+import { evaluateLiveEligibility, isStrictE164, normalizeE164 } from "@/lib/eligibility";
 import { formatBudgetRange, formatIST, maskPhoneNumber } from "@/lib/formatters";
 
 const QUICK_RESPONSES = [
@@ -143,6 +144,19 @@ export function CallConsole() {
     ]
   );
 
+  // Fetch unmasked phone ONLY when lead passes all live-dial eligibility checks
+  const { data: unmaskedDetail } = useLeadDetail(
+    liveEligibility.eligible ? selectedLead?.lead_id : undefined,
+    liveEligibility.eligible
+  );
+  const authorizedDialPhone = useMemo(() => {
+    if (!liveEligibility.eligible) return "";
+    const raw = unmaskedDetail?.lead?.phone_number || "";
+    if (!raw || raw.includes("•") || raw.includes("*")) return "";
+    const norm = normalizeE164(raw);
+    return isStrictE164(norm) ? norm : "";
+  }, [liveEligibility.eligible, unmaskedDetail?.lead?.phone_number]);
+
   const { data: liveCalls = [], refetch: refetchLiveCalls } = useLiveCalls(
     mode === "live" && isPollingLive,
     20
@@ -226,6 +240,15 @@ export function CallConsole() {
 
   async function handleDialLive(values: { to_number: string; host_url: string }) {
     if (!selectedLead || !liveEligibility.eligible) return;
+    const normalized = normalizeE164(values.to_number);
+    if (
+      values.to_number.includes("•") ||
+      values.to_number.includes("*") ||
+      !isStrictE164(normalized)
+    ) {
+      toast.error("Cannot dial a masked or invalid phone number. Enter a valid E.164 number.");
+      return;
+    }
     setIsDialingLive(true);
     try {
       const res = await callsService.dialLive({
@@ -366,6 +389,7 @@ export function CallConsole() {
           liveEligible={liveEligibility.eligible}
           liveStatusLabel={liveEligibility.label}
           storedPhone={selectedLead?.phone_number}
+          authorizedPhone={authorizedDialPhone}
           onTargetNumberChange={setTargetNumberInput}
           simLanguage={simLanguage}
           onSimLanguageChange={setSimLanguage}

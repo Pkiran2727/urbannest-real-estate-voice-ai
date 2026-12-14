@@ -22,7 +22,9 @@ A real-estate outbound voice AI and CRM operations platform combining a **React 
 Use Python 3.11/3.12 (`.venv`) and Node.js 20+.
 
 ```bash
-# 1. Start the FastAPI Backend first (Port 8005)
+# 1. Configure backend authentication & start the FastAPI Backend first (Port 8005)
+# In your root .env (never in frontend/.env or client code):
+#   URBANNEST_OPERATOR_TOKEN=<random-secret-token>
 ./run_api.sh
 
 # 2. Start the Primary React SaaS Frontend (Port 5173)
@@ -31,10 +33,19 @@ cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8005
 npm ci
 npm run build          # Verify TypeScript + production bundle
 npm run dev            # Dev server on http://localhost:5173
+# Open the UI and sign in with URBANNEST_OPERATOR_TOKEN (stored in an HttpOnly cookie, never in JS bundles).
 
 # 3. Fallback Streamlit Operations Dashboard (Optional, Port 8501)
 ./run_dashboard.sh
 ```
+
+## Authentication & Webhook Security
+- **Operator Auth & Server-Side Session Revocation (`require_operator_auth`)**: All CRM, audit, knowledge-base, simulation, campaign, ingestion, and `/dial` endpoints fail closed (`503` if `URBANNEST_OPERATOR_TOKEN` is unset; `401` if unauthenticated). Use `Authorization: Bearer $URBANNEST_OPERATOR_TOKEN` for API clients or sign in through the React UI (`POST /auth/session` `HttpOnly` cookie). Logout (`DELETE /auth/session`) revokes the session ID hash in SQLite `revoked_sessions` across workers without storing raw tokens. Keep `URBANNEST_OPERATOR_TOKEN` strictly out of `frontend/` source files and Vite `VITE_*` variables.
+- **CSRF & Explicit CORS**: Cookie-authenticated mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) require both a valid `Origin` from `CORS_ALLOWED_ORIGINS` (default `http://localhost:5173,http://127.0.0.1:5173`) and a signed double-submit `X-CSRF-Token` matching `urbannest_csrf`. Non-cookie `Authorization: Bearer` / `X-Operator-Token` requests bypass cookie CSRF checks.
+- **API Documentation (`/docs`, `/redoc`, `/openapi.json`)**: In development (`ENABLE_API_DOCS=true`, default), OpenAPI docs are protected behind `require_operator_auth` so unauthenticated callers receive `401`/`503`. Set `ENABLE_API_DOCS=false` in production to return `404` for all API documentation routes.
+- **TLS Proxy Headers (`TRUST_PROXY_HEADERS` / `TRUSTED_PROXY_IPS`)**: `X-Forwarded-Proto` and `X-Forwarded-Host` are honored only when `TRUST_PROXY_HEADERS=true` AND the client IP is in `TRUSTED_PROXY_IPS` (default `127.0.0.1,::1`), ensuring `Secure` cookies behind trusted TLS proxies while blocking spoofed headers.
+- **PII Minimization**: `GET /leads` masks `phone_number` and `email`; `GET /leads/{lead_id}` masks PII by default unless an authenticated operator requests `?unmask=true` on a non-DND, consent-granted record.
+- **Twilio Webhook Signature Validation**: `/twilio/voice` and `/twilio/respond` verify `X-Twilio-Signature` with `twilio.request_validator.RequestValidator` against `TWILIO_AUTH_TOKEN` before reading parameters or mutating state (even in simulation mode). When running behind ngrok or a reverse proxy, set `TWILIO_WEBHOOK_BASE_URL` (recommended) or `TRUST_PROXY_HEADERS=true` with `TRUSTED_PROXY_IPS` in `.env`.
 
 ## Call Simulation Workflow
 1. Open **AI Call Studio** (`/call-studio`) in the React UI.
